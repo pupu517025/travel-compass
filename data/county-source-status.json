@@ -1,5 +1,5 @@
 {
-  "fetched_at": "2026-12-06T19:55:36.891Z",
+  "fetched_at": "2026-12-07T20:34:00.463Z",
   "sources": [
     {
       "source": "臺北旅遊網活動年曆",
@@ -7,7 +7,7 @@
       "url": "https://www.travel.taipei/zh-tw/event-calendar/2026?major=0",
       "status": "error",
       "error": "HTTP 403",
-      "elapsed_ms": 378
+      "elapsed_ms": 406
     },
     {
       "source": "新北市觀光旅遊網活動行事曆",
@@ -15,9 +15,9 @@
       "url": "https://newtaipei.travel/zh-tw/calendar/list?year=2026",
       "status": "ok",
       "http_status": 200,
-      "bytes": 158853,
+      "bytes": 158843,
       "candidates": 0,
-      "elapsed_ms": 348
+      "elapsed_ms": 807
     },
     {
       "source": "桃園觀光導覽網節慶與活動",
@@ -27,7 +27,7 @@
       "http_status": 200,
       "bytes": 6494,
       "candidates": 0,
-      "elapsed_ms": 1258
+      "elapsed_ms": 2253
     },
     {
       "source": "臺中觀光旅遊網活動行事曆",
@@ -37,7 +37,7 @@
       "http_status": 200,
       "bytes": 665916,
       "candidates": 0,
-      "elapsed_ms": 2848
+      "elapsed_ms": 2814
     },
     {
       "source": "臺南市政府年度活動導覽",
@@ -47,7 +47,7 @@
       "http_status": 200,
       "bytes": 154768,
       "candidates": 0,
-      "elapsed_ms": 1985
+      "elapsed_ms": 2554
     },
     {
       "source": "高雄旅遊網活動行事曆",
@@ -55,7 +55,7 @@
       "url": "https://khh.travel/zh-tw/event/calendar/2026/",
       "status": "error",
       "error": "HTTP 403",
-      "elapsed_ms": 127
+      "elapsed_ms": 415
     },
     {
       "source": "基隆市文化觀光局活動訊息公告",
@@ -63,9 +63,9 @@
       "url": "https://klctb.klcg.gov.tw/News.aspx?n=7488&sms=12483",
       "status": "ok",
       "http_status": 200,
-      "bytes": 121681,
+      "bytes": 121896,
       "candidates": 3,
-      "elapsed_ms": 20459
+      "elapsed_ms": 21220
     },
     {
       "source": "新竹市觀光旅遊網活動行事曆",
@@ -75,7 +75,7 @@
       "http_status": 200,
       "bytes": 512,
       "candidates": 0,
-      "elapsed_ms": 553
+      "elapsed_ms": 766
     },
     {
       "source": "新竹縣政府文化局藝文活動資訊網",
@@ -85,7 +85,7 @@
       "http_status": 200,
       "bytes": 67321,
       "candidates": 4,
-      "elapsed_ms": 998
+      "elapsed_ms": 1357
     },
     {
       "source": "苗栗文化觀光旅遊網最新消息公告",
@@ -93,9 +93,9 @@
       "url": "https://miaolitravel.net/Article.aspx?sNo=03004294",
       "status": "ok",
       "http_status": 200,
-      "bytes": 78130,
-      "candidates": 2,
-      "elapsed_ms": 9944
+      "bytes": 78618,
+      "candidates": 3,
+      "elapsed_ms": 10821
     },
     {
       "source": "彰化縣政府活動訊息",
@@ -103,9 +103,9 @@
       "url": "https://www.chcg.gov.tw/ch2/actives_Township.aspx",
       "status": "ok",
       "http_status": 200,
-      "bytes": 118754,
+      "bytes": 118565,
       "candidates": 1,
-      "elapsed_ms": 2456
+      "elapsed_ms": 4388
     },
     {
       "source": "南投縣政府活動日曆",
@@ -115,7 +115,7 @@
       "http_status": 200,
       "bytes": 88,
       "candidates": 0,
-      "elapsed_ms": 1174
+      "elapsed_ms": 3494
     },
     {
       "source": "雲林縣政府活動行事曆",
@@ -123,7 +123,7 @@
       "url": "https://www.yunlin.gov.tw/News.aspx?n=1245&sms=9663",
       "status": "error",
       "error": "HTTP 403",
-      "elapsed_ms": 178
+      "elapsed_ms": 559
     },
     {
       "source": "嘉義市政府觀光旅遊網",
@@ -131,7 +131,7 @@
       "url": "https://www.chiayi.gov.tw/",
       "status": "error",
       "error": "HTTP 400",
-      "elapsed_ms": 669
+      "elapsed_ms": 1183
     },
     {
       "source": "嘉義縣文化觀光局慢遊嘉義",
@@ -141,7 +141,7 @@
       "http_status": 200,
       "bytes": 126569,
       "candidates": 1,
-      "elapsed_ms": 535
+      "elapsed_ms": 962
     },
     {
       "source": "屏東旅遊網節慶與活動",
@@ -149,9 +149,9 @@
       "url": "https://www.i-pingtung.com/",
       "status": "ok",
       "http_status": 200,
-      "bytes": 2592230,
+      "bytes": 2603188,
       "candidates": 0,
-      "elapsed_ms": 159
+      "elapsed_ms": 188
     },
     {
       "source": "宜蘭勁好玩活動年曆",
@@ -161,7 +161,7 @@
       "http_status": 200,
       "bytes": 306549,
       "candidates": 0,
-      "elapsed_ms": 1282
+      "elapsed_ms": 2061
     },
     {
       "source": "花蓮旅遊網活動年曆",
@@ -169,9 +169,9 @@
       "url": "https://hualien.travel/zh-tw/events/2026/",
       "status": "ok",
       "http_status": 200,
-      "bytes": 469887,
+      "bytes": 470016,
       "candidates": 0,
-      "elapsed_ms": 469
+      "elapsed_ms": 644
     },
     {
       "source": "台東觀光旅遊網觀光行事曆",
@@ -181,7 +181,7 @@
       "http_status": 200,
       "bytes": 89022,
       "candidates": 0,
-      "elapsed_ms": 2580
+      "elapsed_ms": 3220
     },
     {
       "source": "澎湖縣政府旅遊處活動訊息",
@@ -189,7 +189,7 @@
       "url": "https://www.penghu.gov.tw/tourism/home.jsp?id=62",
       "status": "error",
       "error": "fetch failed",
-      "elapsed_ms": 392
+      "elapsed_ms": 609
     },
     {
       "source": "金門觀光旅遊網",
@@ -199,7 +199,7 @@
       "http_status": 200,
       "bytes": 5109,
       "candidates": 0,
-      "elapsed_ms": 748
+      "elapsed_ms": 1092
     },
     {
       "source": "馬祖 eTravel 活動資訊",
@@ -207,15 +207,15 @@
       "url": "https://etravel.matsu.gov.tw/trip?tab=3",
       "status": "error",
       "error": "fetch failed",
-      "elapsed_ms": 10158
+      "elapsed_ms": 10275
     }
   ],
   "source_count": 22,
   "successful": 16,
   "failed": 6,
-  "candidates": 11,
-  "new_pending": 4,
+  "candidates": 12,
+  "new_pending": 5,
   "merged_duplicates": 7,
-  "total_events": 212,
-  "approved": 94
+  "total_events": 213,
+  "approved": 93
 }
