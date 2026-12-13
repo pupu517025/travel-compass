@@ -7,6 +7,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import vm from 'node:vm';
+import { plainText, cleanSummary, classifyActivity } from './event-enrichment.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUTPUT = resolve(ROOT, 'data/tourism-events.json');
@@ -90,19 +91,20 @@ function toAppEvent(raw, oldById) {
   const lat = Number(deepValue(raw, ['PositionLat','Latitude','Lat']));
   const lng = Number(deepValue(raw, ['PositionLon','Longitude','Lng','Lon']));
   if (!city || !Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) return null;
-  const description = text(deepValue(raw, ['Description','Summary'])).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-  const summary = Array.from(description).slice(0, 50).join('');
+  const rawDescription = deepValue(raw, ['Description','Summary']);
+  const description = plainText(rawDescription);
+  const summary = cleanSummary(description, originalTitle, 50) || '活動內容請參考官方公告。';
   const classes = JSON.stringify(deepValue(raw, ['EventClasses','EventClass']) || '').toLowerCase();
-  const classificationText = `${classes} ${originalTitle} ${description}`;
-  const category = /nature|ecolog|自然|生態|戶外|賞花|健行|步道|山海/.test(classificationText) ? '大自然' : /indoor|展覽|博物館|美術館|室內|劇場/.test(classificationText) ? '室內' : '市區';
+  const classification = classifyActivity(originalTitle, description, classes);
   const urlValue = deepValue(raw, ['WebsiteURL','CalendarURLs','SameAsURLs','URL']);
   const url = Array.isArray(urlValue) ? text(urlValue[0]?.URL || urlValue[0]) : text(urlValue?.URL || urlValue);
-  const sourceHash = createHash('sha256').update(JSON.stringify({originalTitle,start,end,city,district,lat,lng,summary,url})).digest('hex');
+  const sourceHash = createHash('sha256').update(JSON.stringify({originalTitle,start,end,city,district,lat,lng,description,url})).digest('hex');
   const old = oldById.get(id);
   const title = /^20\d{2}/.test(originalTitle) ? originalTitle : `${start.slice(0,4)} ${originalTitle}`;
-  return { id, source_id:id, source_hash:sourceHash, status:old?.source_hash === sourceHash ? old.status : 'Pending', title, city, district, start_date:start, end_date:end,
-    kid_friendly:/親子|兒童|家庭|親子友善/.test(`${originalTitle} ${summary}`), category, summary,
-    lat, lng, source_url:/^https?:\/\//i.test(url) ? url : '', source_name:'交通部觀光署觀光資訊資料庫' };
+  const sameEventCore = old && old.city === city && old.start_date === start && old.end_date === end && old.title === title;
+  return { id, source_id:id, source_hash:sourceHash, status:sameEventCore ? old.status : 'Pending', title, city, district, start_date:start, end_date:end,
+    kid_friendly:classification.kid_friendly, category:classification.category, summary,
+    lat, lng, location_precision:'event', source_url:/^https?:\/\//i.test(url) ? url : '', source_name:'交通部觀光署觀光資訊資料庫' };
 }
 
 async function main() {

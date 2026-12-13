@@ -6,6 +6,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { plainText, cleanSummary, classifyActivity } from './event-enrichment.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const EVENTS_PATH = resolve(ROOT, 'data/tourism-events.json');
@@ -21,7 +22,7 @@ vm.runInNewContext(await readFile(resolve(ROOT, 'data/taiwan.js'), 'utf8'), taiw
 const TAIWAN = taiwanContext.window.TaiwanData;
 const COUNTY_CENTERS = TAIWAN.countyCenter;
 const DISTRICTS = Object.fromEntries(Object.entries(TAIWAN.countyData).map(([city, names]) => [city, names.split(' ')]));
-const stripTags = value => decodeHtml(String(value || '').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]*>/g, ' ').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim());
+const stripTags = plainText;
 const decodeHtml = value => String(value || '').replace(/&nbsp;|&#160;/gi,' ').replace(/&amp;/gi,'&').replace(/&quot;/gi,'"').replace(/&#39;|&apos;/gi,"'").replace(/&lt;/gi,'<').replace(/&gt;/gi,'>').replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n))).replace(/&#x([\da-f]+);/gi,(_,n)=>String.fromCodePoint(parseInt(n,16)));
 const normalTitle = value => stripTags(value).normalize('NFKC').replace(/20\d{2}/g,'').replace(/民國\s*\d{2,3}\s*年/g,'').toLowerCase().replace(/[\s\p{P}\p{S}]/gu,'');
 const hash = value => createHash('sha1').update(value).digest('hex').slice(0,18);
@@ -75,29 +76,36 @@ function pageYear(url) {
 function extractLocation(text, city, markup='') {
   let district = '';
   for (const item of DISTRICTS[city] || []) if (text.includes(item)) { district = item; break; }
-  const lat = Number(markup.match(/(?:data-lat|latitude|lat)["'\s:=]+(-?\d{1,2}\.\d+)/i)?.[1]);
-  const lng = Number(markup.match(/(?:data-lng|longitude|lon|lng)["'\s:=]+(-?\d{2,3}\.\d+)/i)?.[1]);
-  const center = COUNTY_CENTERS[city] || [0,0];
-  return { district, lat:Number.isFinite(lat)&&lat!==0?lat:center[0], lng:Number.isFinite(lng)&&lng!==0?lng:center[1], location_precision:lat&&lng?'event':'county' };
+  const mapTag=[...markup.matchAll(/<[^>]+>/g)].find(tag=>/data-lat\s*=/i.test(tag[0])&&/data-lng\s*=/i.test(tag[0]))?.[0]||'';
+  const lat = Number(mapTag.match(/data-lat\s*=\s*["'](-?\d{1,2}\.\d+)["']/i)?.[1]);
+  const lng = Number(mapTag.match(/data-lng\s*=\s*["'](-?\d{2,3}\.\d+)["']/i)?.[1]);
+  const hasPoint=Number.isFinite(lat)&&lat!==0&&Number.isFinite(lng)&&lng!==0;
+  return { district, lat:hasPoint?lat:null, lng:hasPoint?lng:null, location_precision:hasPoint?'event':'unknown' };
 }
-function classify(text) {
-  return /自然|生態|戶外|賞花|健行|步道|山海|森林|親水/.test(text) ? '大自然' : /展覽|博物館|美術館|室內|劇場|藝文/.test(text) ? '室內' : '市區';
+function cleanText(html) { return stripTags(html).trim(); }
+function metaContent(html, property) {
+  for (const tag of html.matchAll(/<meta\b[^>]*>/gi)) {
+    if (!new RegExp(`(?:name|property)=["']${property}["']`, 'i').test(tag[0])) continue;
+    const value=tag[0].match(/content=["']([\s\S]*?)["']/i)?.[1];
+    if(value)return cleanText(value);
+  }
+  return '';
 }
-function cleanText(html) { return stripTags(html).replace(/\u200b/g,'').trim(); }
 
 function makeEvent({title, description='', start, end=start, url, source, city, raw=''}) {
   title = cleanText(title).replace(/\s+/g,' ').trim();
-  description = cleanText(description).slice(0,240);
+  description = cleanSummary(description, title, 240);
   if (!title || title.length < 3 || title.length > 180 || !start || !end || end < TODAY || !city) return null;
   const place = extractLocation(`${title} ${description} ${cleanText(raw)}`, city, raw);
+  const classification=classifyActivity(title,description);
   return {
     id:`county_${hash(`${city}|${normalTitle(title)}|${start}|${end}`)}`,
     source_id:`${source.name}:${hash(`${normalTitle(title)}|${start}|${end}`)}`,
     source_hash:hash(`${normalTitle(title)}|${description}|${start}|${end}|${url}`),
     status:'Pending', title:/^20\d{2}/.test(title)?title:`${start.slice(0,4)} ${title}`,
     city, district:place.district, start_date:start, end_date:end,
-    kid_friendly:/親子|兒童|家庭|小朋友|幼兒/.test(`${title} ${description}`),
-    category:classify(`${title} ${description}`), summary:description.slice(0,50),
+    kid_friendly:classification.kid_friendly,
+    category:classification.category, summary:cleanSummary(description,title,50) || '活動內容請參考官方公告。',
     lat:place.lat, lng:place.lng, location_precision:place.location_precision,
     source_url:url || source.url, source_name:source.name,
     source_refs:[{name:source.name,url:url || source.url}]
@@ -152,8 +160,7 @@ function extractHtmlCandidates(html, source) {
     if(!dateSpan) continue;
     const {start,end}=dateSpan;
     if(start<TODAY&&end<TODAY) continue;
-    let description=nearby.replace(title,'').replace(/20\d{2}[-/.年]\d{1,2}[-/.月]\d{1,2}日?/g,' ').replace(/\s+/g,' ').trim();
-    description=description.slice(0,160);
+    let description=cleanSummary(nearby.replace(title,'').replace(/20\d{2}[-/.年]\d{1,2}[-/.月]\d{1,2}日?/g,' '),title,160);
     const event=makeEvent({title,description,start,end,url:href,source,city:source.city,raw:block});
     if(event) found.push(event);
   }
@@ -222,8 +229,21 @@ function mergeSources(target, incoming) {
 }
 function mergeDuplicate(events, candidate) {
   const title=normalTitle(candidate.title);
-  const match=events.find(event=>event.city===candidate.city&&dateOverlap(event,candidate)&&similarity(title,normalTitle(event.title))>=0.84);
-  if(match){mergeSources(match,candidate);return true;}
+  const sourceUrl=candidate.source_url;
+  const match=events.find(event=>event.city===candidate.city&&sourceUrl&&((event.source_url===sourceUrl)||(event.source_refs||[]).some(ref=>ref.url===sourceUrl)))
+    ||events.find(event=>event.city===candidate.city&&dateOverlap(event,candidate)&&similarity(title,normalTitle(event.title))>=0.84);
+  if(match){
+    mergeSources(match,candidate);
+    if(candidate.summary) match.summary=candidate.summary;
+    if(sourceUrl && ((match.source_url===sourceUrl)||(match.source_refs||[]).some(ref=>ref.url===sourceUrl)) && candidate.title.length<match.title.length) match.title=candidate.title;
+    if(match.start_date!==candidate.start_date||match.end_date!==candidate.end_date){match.status='Pending';delete match.moderated_at;}
+    match.start_date=candidate.start_date;match.end_date=candidate.end_date;
+    if(candidate.district) match.district=candidate.district;
+    if(candidate.location_precision==='event' && candidate.lat && candidate.lng){match.lat=candidate.lat;match.lng=candidate.lng;match.location_precision='event';}
+    match.kid_friendly=candidate.kid_friendly;
+    match.category=candidate.category;
+    return true;
+  }
   events.push(candidate);return false;
 }
 async function fetchSource(source) {
@@ -235,6 +255,28 @@ async function fetchSource(source) {
     const html=await response.text();
     if(/Just a moment\.\.\.|Attention Required!|Cloudflare Ray ID/i.test(html.slice(0,6000)))throw new Error('網站阻擋自動讀取（Cloudflare）');
     const events=source.mode==='article-list'?await fetchArticleListEvents(html,source):parseEvents(html,source);
+    for(const event of events){
+      if(!/活動內容請參考官方公告/.test(event.summary||'')||!event.source_url||event.source_url===source.url)continue;
+      try{
+        const detailResponse=await fetch(event.source_url,{headers:{'user-agent':USER_AGENT,accept:'text/html,application/xhtml+xml'},signal:AbortSignal.timeout(12000)});
+        if(!detailResponse.ok)continue;
+        const detail=await detailResponse.text();
+        const heading=detail.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1]||'';
+        const headline=cleanText(heading||metaContent(detail,'og:title')).split(/[｜|]/)[0].trim();
+        const detailDescription=metaContent(detail,'description')||metaContent(detail,'og:description');
+        const cleanDescription=cleanSummary(detailDescription,headline,50);
+        if(headline.length>=3&&headline.length<140){
+          const year=event.start_date.slice(0,4);
+          event.title=/^20\d{2}/.test(headline)?headline:`${year} ${headline}`;
+          event.id=`county_${hash(`${event.city}|${normalTitle(event.title)}|${event.start_date}|${event.end_date}`)}`;
+          event.source_id=`${source.name}:${hash(`${normalTitle(event.title)}|${event.start_date}|${event.end_date}`)}`;
+        }
+        if(cleanDescription)event.summary=cleanDescription;
+        const classification=classifyActivity(event.title,detailDescription||event.summary);
+        event.kid_friendly=classification.kid_friendly;event.category=classification.category;
+        event.source_hash=hash(`${normalTitle(event.title)}|${event.summary}|${event.start_date}|${event.end_date}|${event.source_url}`);
+      }catch{}
+    }
     return {source:source.name,city:source.city,url:source.url,status:'ok',http_status:response.status,bytes:Buffer.byteLength(html),candidates:events.length,elapsed_ms:Date.now()-started,events};
   } catch(error) {
     return {source:source.name,city:source.city,url:source.url,status:'error',error:error.message,elapsed_ms:Date.now()-started,events:[]};
