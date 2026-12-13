@@ -105,9 +105,10 @@ function toAppEvent(raw, oldById) {
   const summary = cleanSummary(description, originalTitle, 50) || '活動內容請參考官方公告。';
   const classes = JSON.stringify(deepValue(raw, ['EventClasses','EventClass']) || '').toLowerCase();
   const classification = classifyActivity(originalTitle, description, classes);
-  const urlValue = ['WebsiteURL','CalendarURLs','SameAsURLs','URL'].map(name => deepValue(raw, [name])).find(value => text(value?.URL || value) || (Array.isArray(value) && value.length));
+  const urlValue = ['WebsiteURL','CalendarURLs','SameAsURLs'].map(name => deepValue(raw, [name])).find(value => text(value?.URL || value) || (Array.isArray(value) && value.length));
   const url = Array.isArray(urlValue) ? text(urlValue[0]?.URL || urlValue[0]) : text(urlValue?.URL || urlValue);
-  const sourceUrl = /^https?:\/\//i.test(url) ? url : `https://media.taiwan.net.tw/zh-tw/portal/travel/details/event_${id.replace(/^Event_/i,'').toLowerCase()}`;
+  const sourceUrl = /^https?:\/\//i.test(url) && !/\/image\/|\.(?:avif|gif|jpe?g|png|webp)(?:[?#]|$)/i.test(url)
+    ? url : `https://media.taiwan.net.tw/zh-tw/portal/travel/details/event_${id.replace(/^Event_/i,'').toLowerCase()}`;
   const sourceHash = createHash('sha256').update(JSON.stringify({originalTitle,start,end,city,district,locationAddress,mapUrl,lat,lng,description,url})).digest('hex');
   const old = oldById.get(id);
   const title = /^20\d{2}/.test(originalTitle) ? originalTitle : `${start.slice(0,4)} ${originalTitle}`;
