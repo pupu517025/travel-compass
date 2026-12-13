@@ -222,7 +222,7 @@ function dateOverlap(a,b) {
 }
 function mergeSources(target, incoming) {
   const refs=[...(target.source_refs||[]),...(incoming.source_refs||[])];
-  target.source_refs=[...new Map(refs.filter(ref=>ref?.url).map(ref=>[ref.url,ref])).values()];
+  target.source_refs=[...new Map(refs.filter(ref=>ref?.url||ref?.location_url||ref?.location_address).map(ref=>[ref.url||ref.location_url||ref.location_address,ref])).values()];
   if(!target.source_url)target.source_url=incoming.source_url;
   if(!target.source_name)target.source_name=incoming.source_name;
   return target;

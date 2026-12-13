@@ -88,23 +88,34 @@ function toAppEvent(raw, oldById) {
   const cityText = text(deepValue(address, ['City','County','縣市'])) || text(deepValue(raw, ['LocatedCities','City','County']));
   const city = COUNTY_NAMES.get(cityText) || cityText.replace(/^臺/, '台');
   const district = text(deepValue(address, ['Town','District','Township','鄉鎮區'])) || text(deepValue(raw, ['Town','District']));
-  const lat = Number(deepValue(raw, ['PositionLat','Latitude','Lat']));
-  const lng = Number(deepValue(raw, ['PositionLon','Longitude','Lng','Lon']));
-  if (!city || !Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) return null;
+  const street = text(deepValue(address, ['StreetAddress','Street','AddressLine']));
+  const locationAddress = [city, district, street].filter(Boolean).join('');
+  const coordinateLat = Number(deepValue(raw, ['PositionLat','Latitude','Lat']));
+  const coordinateLng = Number(deepValue(raw, ['PositionLon','Longitude','Lng','Lon']));
+  const hasCoordinates = Number.isFinite(coordinateLat) && Number.isFinite(coordinateLng) && (coordinateLat !== 0 || coordinateLng !== 0);
+  const mapValue = deepValue(raw, ['MapURLs']);
+  const mapUrl = Array.isArray(mapValue) ? text(mapValue.find(item => /^https?:\/\//i.test(text(item?.URL || item)))) : text(mapValue?.URL || mapValue);
+  // PositionLat/PositionLon are only representative points. A county-only address
+  // can inherit a city-office coordinate, so do not expose it as a destination.
+  const lat = mapUrl && hasCoordinates ? coordinateLat : null;
+  const lng = mapUrl && hasCoordinates ? coordinateLng : null;
+  if (!city) return null;
   const rawDescription = deepValue(raw, ['Description','Summary']);
   const description = plainText(rawDescription);
   const summary = cleanSummary(description, originalTitle, 50) || '活動內容請參考官方公告。';
   const classes = JSON.stringify(deepValue(raw, ['EventClasses','EventClass']) || '').toLowerCase();
   const classification = classifyActivity(originalTitle, description, classes);
-  const urlValue = deepValue(raw, ['WebsiteURL','CalendarURLs','SameAsURLs','URL']);
+  const urlValue = ['WebsiteURL','CalendarURLs','SameAsURLs','URL'].map(name => deepValue(raw, [name])).find(value => text(value?.URL || value) || (Array.isArray(value) && value.length));
   const url = Array.isArray(urlValue) ? text(urlValue[0]?.URL || urlValue[0]) : text(urlValue?.URL || urlValue);
-  const sourceHash = createHash('sha256').update(JSON.stringify({originalTitle,start,end,city,district,lat,lng,description,url})).digest('hex');
+  const sourceUrl = /^https?:\/\//i.test(url) ? url : `https://media.taiwan.net.tw/zh-tw/portal/travel/details/event_${id.replace(/^Event_/i,'').toLowerCase()}`;
+  const sourceHash = createHash('sha256').update(JSON.stringify({originalTitle,start,end,city,district,locationAddress,mapUrl,lat,lng,description,url})).digest('hex');
   const old = oldById.get(id);
   const title = /^20\d{2}/.test(originalTitle) ? originalTitle : `${start.slice(0,4)} ${originalTitle}`;
   const sameEventCore = old && old.city === city && old.start_date === start && old.end_date === end && old.title === title;
   return { id, source_id:id, source_hash:sourceHash, status:sameEventCore ? old.status : 'Pending', title, city, district, start_date:start, end_date:end,
     kid_friendly:classification.kid_friendly, category:classification.category, summary,
-    lat, lng, location_precision:'event', source_url:/^https?:\/\//i.test(url) ? url : '', source_name:'交通部觀光署觀光資訊資料庫' };
+    lat, lng, location_precision:mapUrl&&hasCoordinates?'event':street?'address':'unknown', source_url:sourceUrl, source_name:'交通部觀光署觀光資訊資料庫',
+    source_refs:[{name:'交通部觀光署觀光資訊資料庫',url:sourceUrl,location_address:street?locationAddress:'',location_url:mapUrl}].filter(ref=>ref.url||ref.location_address||ref.location_url) };
 }
 
 async function main() {
@@ -166,7 +177,7 @@ async function main() {
     if (!String(prior.id || '').startsWith('county_')) continue;
     const duplicate = events.find(event => event.city === prior.city && event.start_date <= prior.end_date && prior.start_date <= event.end_date && titleSimilarity(normalizeTitle(event.title), normalizeTitle(prior.title)) >= 0.84);
     if (duplicate) {
-      duplicate.source_refs = [...new Map([...(duplicate.source_refs || []), ...(prior.source_refs || [])].filter(ref => ref?.url).map(ref => [ref.url, ref])).values()];
+      duplicate.source_refs = [...new Map([...(duplicate.source_refs || []), ...(prior.source_refs || [])].filter(ref => ref?.url || ref?.location_url || ref?.location_address).map(ref => [ref.url || ref.location_url || ref.location_address, ref])).values()];
     } else events.push(prior);
   }
   const result = { source:localFile ? SOURCE : sourceUrl, fetched_at:new Date().toISOString(), count:events.length, events };
