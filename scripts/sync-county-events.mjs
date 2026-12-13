@@ -73,14 +73,22 @@ function pageYear(url) {
   const match = url.match(/[?&](?:year|y)=(\d{4}|1\d{2})/i);
   return match ? Number(match[1]) : Number(TODAY.slice(0,4));
 }
-function extractLocation(text, city, markup='') {
+function extractLocation(text, city, markup='', structured={}) {
   let district = '';
   for (const item of DISTRICTS[city] || []) if (text.includes(item)) { district = item; break; }
   const mapTag=[...markup.matchAll(/<[^>]+>/g)].find(tag=>/data-lat\s*=/i.test(tag[0])&&/data-lng\s*=/i.test(tag[0]))?.[0]||'';
-  const lat = Number(mapTag.match(/data-lat\s*=\s*["'](-?\d{1,2}\.\d+)["']/i)?.[1]);
-  const lng = Number(mapTag.match(/data-lng\s*=\s*["'](-?\d{2,3}\.\d+)["']/i)?.[1]);
+  const address=structured.address;
+  const street=typeof address==='string'?address:address&&typeof address==='object'?address.streetAddress||'':'';
+  const addressParts=typeof address==='object'&&address?[address.addressRegion,address.addressLocality,street].filter(Boolean):[];
+  const locationAddress=[...new Set(addressParts)].join('');
+  const locationName=typeof structured.name==='string'?structured.name.trim():'';
+  const geo=structured.geo||{};
+  const rawLat=Number(geo.latitude??mapTag.match(/data-lat\s*=\s*["'](-?\d{1,2}\.\d+)["']/i)?.[1]);
+  const rawLng=Number(geo.longitude??mapTag.match(/data-lng\s*=\s*["'](-?\d{2,3}\.\d+)["']/i)?.[1]);
+  const lat=rawLat, lng=rawLng;
   const hasPoint=Number.isFinite(lat)&&lat!==0&&Number.isFinite(lng)&&lng!==0;
-  return { district, lat:hasPoint?lat:null, lng:hasPoint?lng:null, location_precision:hasPoint?'event':'unknown' };
+  return { district, lat:hasPoint?lat:null, lng:hasPoint?lng:null, location_address:locationAddress, location_name:locationName,
+    location_precision:hasPoint?'event':locationAddress?'address':locationName?'place':'unknown' };
 }
 function cleanText(html) { return stripTags(html).trim(); }
 function metaContent(html, property) {
@@ -92,11 +100,11 @@ function metaContent(html, property) {
   return '';
 }
 
-function makeEvent({title, description='', start, end=start, url, source, city, raw=''}) {
+function makeEvent({title, description='', start, end=start, url, source, city, raw='', structuredLocation={}}) {
   title = cleanText(title).replace(/\s+/g,' ').trim();
   description = cleanSummary(description, title, 240);
   if (!title || title.length < 3 || title.length > 180 || !start || !end || end < TODAY || !city) return null;
-  const place = extractLocation(`${title} ${description} ${cleanText(raw)}`, city, raw);
+  const place = extractLocation(`${title} ${description} ${cleanText(raw)}`, city, raw, structuredLocation);
   const classification=classifyActivity(title,description);
   return {
     id:`county_${hash(`${city}|${normalTitle(title)}|${start}|${end}`)}`,
@@ -108,7 +116,7 @@ function makeEvent({title, description='', start, end=start, url, source, city, 
     category:classification.category, summary:cleanSummary(description,title,50) || '活動內容請參考官方公告。',
     lat:place.lat, lng:place.lng, location_precision:place.location_precision,
     source_url:url || source.url, source_name:source.name,
-    source_refs:[{name:source.name,url:url || source.url}]
+    source_refs:[{name:source.name,url:url || source.url,location_address:place.location_address,location_name:place.location_name}]
   };
 }
 
@@ -124,7 +132,7 @@ function eventJsonLd(html, source) {
           const start=toIsoDate(value.startDate), end=toIsoDate(value.endDate)||start;
           const location=value.location||{};
           const city=source.city;
-          const event=makeEvent({title:value.name,description:value.description,start,end,url:absoluteUrl(value.url||location.url||'',source.url),source,city,raw:JSON.stringify(location)});
+          const event=makeEvent({title:value.name,description:value.description,start,end,url:absoluteUrl(value.url||location.url||'',source.url),source,city,raw:JSON.stringify(location),structuredLocation:location});
           if(event) result.push(event);
         }
         if(Array.isArray(value)) value.forEach(visit); else Object.values(value).forEach(visit);
@@ -222,7 +230,7 @@ function dateOverlap(a,b) {
 }
 function mergeSources(target, incoming) {
   const refs=[...(target.source_refs||[]),...(incoming.source_refs||[])];
-  target.source_refs=[...new Map(refs.filter(ref=>ref?.url||ref?.location_url||ref?.location_address).map(ref=>[ref.url||ref.location_url||ref.location_address,ref])).values()];
+  target.source_refs=[...new Map(refs.filter(ref=>ref?.url||ref?.location_url||ref?.location_address||ref?.location_name).map(ref=>[ref.url||ref.location_url||ref.location_address||ref.location_name,ref])).values()];
   if(!target.source_url)target.source_url=incoming.source_url;
   if(!target.source_name)target.source_name=incoming.source_name;
   return target;

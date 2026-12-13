@@ -177,7 +177,7 @@ async function main() {
     if (!String(prior.id || '').startsWith('county_')) continue;
     const duplicate = events.find(event => event.city === prior.city && event.start_date <= prior.end_date && prior.start_date <= event.end_date && titleSimilarity(normalizeTitle(event.title), normalizeTitle(prior.title)) >= 0.84);
     if (duplicate) {
-      duplicate.source_refs = [...new Map([...(duplicate.source_refs || []), ...(prior.source_refs || [])].filter(ref => ref?.url || ref?.location_url || ref?.location_address).map(ref => [ref.url || ref.location_url || ref.location_address, ref])).values()];
+      duplicate.source_refs = [...new Map([...(duplicate.source_refs || []), ...(prior.source_refs || [])].filter(ref => ref?.url || ref?.location_url || ref?.location_address || ref?.location_name).map(ref => [ref.url || ref.location_url || ref.location_address || ref.location_name, ref])).values()];
     } else events.push(prior);
   }
   const result = { source:localFile ? SOURCE : sourceUrl, fetched_at:new Date().toISOString(), count:events.length, events };
