@@ -25,8 +25,12 @@ export function cleanSummary(value, title = '', limit = 100) {
   if (result.length < 8 || /(?:class|id|href|src|style|data-[\w-]+)\s*=|<\/?[a-z][^>]*>|(?:^|\s)[\w-]+=["']|index-activty|開始報名|報名截止|上一則|下一則|回列表/i.test(result)) return '';
 
   const sentences = result.split(/(?<=[。！？!?])\s*/).map(item => item.trim()).filter(Boolean);
-  const useful = sentences.find(item => item.length >= 8 && !/^(?:活動內容請參考|詳情請見|相關細節可電洽|相關內容請洽|更多資訊請)/.test(item)) || sentences[0] || result;
-  if (useful.length <= limit) return useful;
+  const useful = sentences.find(item => item.length >= 8 && !/^(?:活動內容請參考|詳情請見|相關細節可電洽|相關內容請洽|更多資訊請|相關.*(?:電話|電洽|請洽)|聯絡電話)/.test(item)) || (sentences.length ? '' : result);
+  if (!useful) return '';
+  if (useful.length <= limit) {
+    if (useful.length >= Math.min(32, limit - 5) && !/[。！？!?…]$/.test(useful)) return `${useful}…`;
+    return useful;
+  }
 
   const clauses = useful.split(/[，,；;：:、]/).map(item => item.trim()).filter(item => item.length >= 8);
   const clause = clauses.find(item => Array.from(item).length <= limit);

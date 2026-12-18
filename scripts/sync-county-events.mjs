@@ -279,6 +279,7 @@ function mergeDuplicate(events, candidate) {
   if(match){
     mergeSources(match,candidate);
     if(candidate.summary && candidate.summary !== '活動內容請參考官方公告。') match.summary=candidate.summary;
+    else if(!cleanSummary(match.summary,match.title,50)) match.summary='活動內容請參考官方公告。';
     if(sourceUrl && ((match.source_url===sourceUrl)||(match.source_refs||[]).some(ref=>ref.url===sourceUrl)) && candidate.title.length<match.title.length) match.title=candidate.title;
     if(match.start_date!==candidate.start_date||match.end_date!==candidate.end_date){match.status='Pending';delete match.moderated_at;}
     match.start_date=candidate.start_date;match.end_date=candidate.end_date;
@@ -339,6 +340,10 @@ const events=existing.events||[];
 let imported=0, duplicates=0;
 for(const report of reports) for(const candidate of report.events) {
   if(mergeDuplicate(events,candidate)) duplicates++; else imported++;
+}
+for(const event of events) {
+  const summary=cleanSummary(event.summary,event.title,50);
+  event.summary=summary||'活動內容請參考官方公告。';
 }
 existing.events=events; existing.count=events.length; existing.county_sources_updated_at=new Date().toISOString();
 await writeFile(EVENTS_PATH,JSON.stringify(existing,null,2)+'\n','utf8');
