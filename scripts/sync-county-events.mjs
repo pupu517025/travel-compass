@@ -91,6 +91,39 @@ function extractLocation(text, city, markup='', structured={}) {
     location_precision:hasPoint?'event':locationAddress?'address':locationName?'place':'unknown' };
 }
 function cleanText(html) { return stripTags(html).trim(); }
+function eventCardHtml(html, anchorStart, anchorEnd) {
+  const stack = [];
+  const tags = /<\/?(div|li|article|section|tr|td)\b[^>]*>/gi;
+  let match;
+  while ((match = tags.exec(html)) && match.index < anchorEnd) {
+    const closing = /^<\//.test(match[0]);
+    const tag = match[1].toLowerCase();
+    if (closing) {
+      const index = stack.map(item => item.tag).lastIndexOf(tag);
+      if (index >= 0) stack.splice(index);
+    } else if (!/\/\s*>$/.test(match[0])) stack.push({ tag, start:match.index, markup:match[0] });
+  }
+  for (const item of stack.reverse()) {
+    const className = item.markup.match(/\bclass\s*=\s*["']([^"']*)["']/i)?.[1] || '';
+    const isCard = /event|activity|calendar|schedule|news|article|card|list-item|item|entry|content/i.test(className);
+    if (!isCard && !['li','article','tr'].includes(item.tag)) continue;
+    const endTags = new RegExp(`<\\/?${item.tag}\\b[^>]*>`, 'gi');
+    endTags.lastIndex = item.start;
+    let depth = 0, end = -1, token;
+    while ((token = endTags.exec(html))) {
+      if (/^<\//.test(token[0])) depth--;
+      else if (!/\/\s*>$/.test(token[0])) depth++;
+      if (depth === 0 && endTags.lastIndex >= anchorEnd) { end = endTags.lastIndex; break; }
+    }
+    if (end < 0 || end - item.start > 5000) continue;
+    const snippet = html.slice(item.start, end);
+    const text = cleanText(snippet);
+    const dates = text.match(/(?:20\d{2}|1\d{2})\s*[./年-]\s*\d{1,2}\s*[./月-]\s*\d{1,2}/g) || [];
+    if (text.length > 1600 || dates.length > 3) continue;
+    return snippet;
+  }
+  return '';
+}
 function metaContent(html, property) {
   for (const tag of html.matchAll(/<meta\b[^>]*>/gi)) {
     if (!new RegExp(`(?:name|property)=["']${property}["']`, 'i').test(tag[0])) continue;
@@ -162,13 +195,13 @@ function extractHtmlCandidates(html, source) {
     const otherCity=Object.keys(COUNTY_CENTERS).find(city=>city!==source.city&&title.includes(city));
     if(otherCity) continue;
     const index=link.index, left=Math.max(0,index-520), right=Math.min(html.length,index+link[0].length+520);
-    let block=html.slice(left,right);
-    const nearby=cleanText(block);
+    const nearby=cleanText(html.slice(left,right));
     const dateSpan=eventDateSpan(nearby,defaultYear);
     if(!dateSpan) continue;
     const {start,end}=dateSpan;
     if(start<TODAY&&end<TODAY) continue;
-    let description=cleanSummary(nearby.replace(title,'').replace(/20\d{2}[-/.年]\d{1,2}[-/.月]\d{1,2}日?/g,' '),title,160);
+    const block=eventCardHtml(html,index,index+link[0].length);
+    const description=block?cleanSummary(block,title,160):'';
     const event=makeEvent({title,description,start,end,url:href,source,city:source.city,raw:block});
     if(event) found.push(event);
   }
@@ -210,7 +243,10 @@ async function fetchArticleListEvents(html, source) {
         if(dates.length>1&&/展期|延續|至|期間/.test(dateContext))dateSpan={start:dates[0].value,end:dates.at(-1).value};
       }
       if(!dateSpan)continue;
-      const description=content.replace(/\s+/g,' ').trim().slice(0,240);
+      const metaDescription=metaContent(article,'description')||metaContent(article,'og:description');
+      const mainContent=article.match(/<(?:main|article)\b[^>]*>([\s\S]*?)<\/(?:main|article)\s*>/i)?.[1]||'';
+      const bodyDescription=mainContent?cleanText(mainContent).replace(title,' ').replace(/(?:上一則|下一則|回列表)[\s\S]*$/,' ').trim():'';
+      const description=cleanSummary(metaDescription||bodyDescription,title,240);
       const event=makeEvent({title,description,start:dateSpan.start,end:dateSpan.end,url:item.url,source,city:source.city,raw:article});
       if(event)found.push(event);
     }catch{}
@@ -242,7 +278,7 @@ function mergeDuplicate(events, candidate) {
     ||events.find(event=>event.city===candidate.city&&dateOverlap(event,candidate)&&similarity(title,normalTitle(event.title))>=0.84);
   if(match){
     mergeSources(match,candidate);
-    if(candidate.summary) match.summary=candidate.summary;
+    if(candidate.summary && candidate.summary !== '活動內容請參考官方公告。') match.summary=candidate.summary;
     if(sourceUrl && ((match.source_url===sourceUrl)||(match.source_refs||[]).some(ref=>ref.url===sourceUrl)) && candidate.title.length<match.title.length) match.title=candidate.title;
     if(match.start_date!==candidate.start_date||match.end_date!==candidate.end_date){match.status='Pending';delete match.moderated_at;}
     match.start_date=candidate.start_date;match.end_date=candidate.end_date;
