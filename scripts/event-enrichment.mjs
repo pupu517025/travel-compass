@@ -20,9 +20,9 @@ export function cleanSummary(value, title = '', limit = 100) {
   if (title) result = result.replace(new RegExp(escapeRegExp(plainText(title)), 'ig'), ' ');
   result = result.replace(/^(?:活動簡介|活動介紹|活動內容|簡介|摘要|詳細資訊|活動資訊)\s*[:：]?\s*/i, '')
     .replace(/(?:查看詳情|點我報名|立即報名|我要報名|活動詳情|官方活動資訊|詳情請見)[\s\S]*$/i, '')
-    .replace(/(?:活動時間|活動日期|活動期間|活動地點|展覽地點|地址|主辦單位|承辦單位|聯絡電話|聯絡方式|報名時間|報名網址|發布日期|最後更新日期)\s*[：:]?[^。！？!?\n]*/g, ' ')
+    .replace(/(?:活動時間|活動日期|活動期間|活動地點|展覽地點|地址|主辦單位|承辦單位|聯絡電話|聯絡方式|報名時間|報名網址|發布日期|最後更新日期)\s*[:：｜|]?[^。！？!?\n]*/g, ' ')
     .replace(/\s+/g, ' ').trim();
-  if (result.length < 8 || /(?:class|id|href|src|style|data-[\w-]+)\s*=|<\/?[a-z][^>]*>|(?:^|\s)[\w-]+=["']|index-activty|開始報名|報名截止|上一則|下一則|回列表/i.test(result)) return '';
+  if (result.length < 8 || /^[」』】》〕）),，。；：:!?！？]+/.test(result) || /(?:class|id|href|src|style|data-[\w-]+)\s*=|<\/?[a-z][^>]*>|(?:^|\s)[\w-]+=["']|(?:activty|activity)[-_][\w-]*["']>|開始報名|報名截止|上一則|下一則|回列表/i.test(result)) return '';
 
   const sentences = result.split(/(?<=[。！？!?])\s*/).map(item => item.trim()).filter(Boolean);
   const useful = sentences.find(item => item.length >= 8 && !/^(?:活動內容請參考|詳情請見|相關細節可電洽|相關內容請洽|更多資訊請|相關.*(?:電話|電洽|請洽)|聯絡電話)/.test(item)) || (sentences.length ? '' : result);
