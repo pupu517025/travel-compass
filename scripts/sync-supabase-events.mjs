@@ -8,6 +8,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const EVENTS_PATH = resolve(ROOT, 'data/tourism-events.json');
 const PREVIEW_PATH = resolve(ROOT, 'data/tourism-events-preview.js');
 const ADMIN_PATH = resolve(ROOT, 'data/admin-events.js');
+const TODAY = new Date().toLocaleDateString('sv-SE', { timeZone:'Asia/Taipei' });
 const baseUrl = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
 const key = process.env.SUPABASE_SECRET_KEY || '';
 
@@ -28,6 +29,7 @@ for (let offset = 0; ; offset += 1000) {
 }
 const remoteById = new Map(remote.map(event => [event.id, event]));
 const catalog = JSON.parse(await readFile(EVENTS_PATH, 'utf8'));
+catalog.events = (catalog.events || []).filter(event => event?.end_date >= TODAY);
 const now = new Date().toISOString();
 
 function stable(value) {
@@ -96,8 +98,19 @@ for (let offset = 0; offset < changedRows.length; offset += 250) {
   if (!result.ok) throw new Error(`Cloud event upload failed: HTTP ${result.status} ${await result.text()}`);
 }
 
+const expiredBeforeSync = remote.filter(event => event.end_date < TODAY).length;
+const expiredUrl = new URL(`${baseUrl}/rest/v1/events`);
+expiredUrl.searchParams.set('end_date', `lt.${TODAY}`);
+const expiredResult = await fetch(expiredUrl, {
+  method:'DELETE',
+  headers:{...headers, Prefer:'return=representation'},
+  signal:AbortSignal.timeout(30000)
+});
+if (!expiredResult.ok) throw new Error(`Could not remove expired cloud events: HTTP ${expiredResult.status} ${await expiredResult.text()}`);
+const removedExpired = (await expiredResult.json()).length;
+
 await writeFile(EVENTS_PATH, JSON.stringify(catalog, null, 2) + '\n', 'utf8');
 const approved = catalog.events.filter(event => event.status === 'Approved');
 await writeFile(PREVIEW_PATH, `window.LOCAL_APPROVED_EVENTS = ${JSON.stringify(approved)};\n`, 'utf8');
 await writeFile(ADMIN_PATH, `window.ADMIN_EVENTS = ${JSON.stringify(catalog.events)};\n`, 'utf8');
-console.log(`Synchronized ${rows.length} events to Supabase (${changedRows.length} changed); ${approved.length} approved, ${catalog.events.filter(event=>event.status==='Pending').length} awaiting review, and ${catalog.events.filter(event=>event.status==='NeedsInfo').length} needing staff information.`);
+console.log(`Synchronized ${rows.length} current events to Supabase (${changedRows.length} changed); removed ${removedExpired} expired events (previously ${expiredBeforeSync}); ${approved.length} approved, ${catalog.events.filter(event=>event.status==='Pending').length} awaiting review, and ${catalog.events.filter(event=>event.status==='NeedsInfo').length} needing staff information.`);

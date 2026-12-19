@@ -13,6 +13,7 @@ on:
       - scripts/sync-tourism-events.mjs
       - scripts/enrich-event-details.mjs
       - scripts/event-enrichment.mjs
+      - scripts/sync-supabase-events.mjs
       - 功能說明.md
   schedule:
     - cron: '10 19 * * *' # 03:10 Asia/Taipei

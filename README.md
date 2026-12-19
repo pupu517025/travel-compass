@@ -49,7 +49,7 @@ node scripts/sync-tourism-events.mjs
 node scripts/sync-county-events.mjs
 ```
 
-`.github/workflows/sync-events.yml` 設定每日台灣時間 03:10 執行並提交更新後的活動資料，也可在 GitHub Actions 手動觸發。要啟用排程，需將專案放在 GitHub 儲存庫且允許 Actions 寫入內容；網站需由該儲存庫部署，才能自動看到更新。縣市來源新活動不會自動核准。
+`.github/workflows/sync-events.yml` 設定每日台灣時間 03:10 執行並提交更新後的活動資料，也可在 GitHub Actions 手動觸發。同步時會從 Supabase 與本機目錄移除 `end_date` 早於今日的活動，今天結束的活動保留到隔日；個人已打卡的蒐集冊資料存在瀏覽器 LocalStorage，不受影響。要啟用排程，需將專案放在 GitHub 儲存庫且允許 Actions 寫入內容；網站需由該儲存庫部署，才能自動看到更新。縣市來源新活動不會自動核准。
 
 若執行環境無法解析官方下載主機，可在瀏覽器從[政府資料開放平臺的「活動－觀光資訊資料庫」資料集](https://data.gov.tw/dataset/7778)下載「觀光資料標準 V2.1—活動 JSON」壓縮檔，然後在專案根目錄執行：
 
