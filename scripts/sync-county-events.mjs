@@ -266,7 +266,12 @@ function dateOverlap(a,b) {
 }
 function mergeSources(target, incoming) {
   const refs=[...(target.source_refs||[]),...(incoming.source_refs||[])];
-  target.source_refs=[...new Map(refs.filter(ref=>ref?.url||ref?.location_url||ref?.location_address||ref?.location_name).map(ref=>[ref.url||ref.location_url||ref.location_address||ref.location_name,ref])).values()];
+  const merged=new Map();
+  for(const ref of refs.filter(ref=>ref?.url||ref?.location_url||ref?.location_address||ref?.location_name)){
+    const key=ref.url||ref.location_url||ref.location_address||ref.location_name;
+    merged.set(key,{...(merged.get(key)||{}),...ref});
+  }
+  target.source_refs=[...merged.values()];
   if(!target.source_url)target.source_url=incoming.source_url;
   if(!target.source_name)target.source_name=incoming.source_name;
   return target;

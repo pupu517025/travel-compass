@@ -8,6 +8,7 @@ on:
       - data/county-event-sources.json
       - scripts/sync-county-events.mjs
       - scripts/sync-tourism-events.mjs
+      - scripts/enrich-event-details.mjs
       - scripts/event-enrichment.mjs
       - 功能說明.md
   schedule:
@@ -35,6 +36,8 @@ jobs:
         run: node scripts/sync-tourism-events.mjs
       - name: Collect official county calendars
         run: node scripts/sync-county-events.mjs
+      - name: Research event pages and transport details
+        run: node scripts/enrich-event-details.mjs
       - name: Sync activity data to Supabase
         run: node scripts/sync-supabase-events.mjs
         env:

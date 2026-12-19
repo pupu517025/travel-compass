@@ -105,18 +105,23 @@ function toAppEvent(raw, oldById) {
   const summary = cleanSummary(description, originalTitle, 50) || '活動內容請參考官方公告。';
   const classes = JSON.stringify(deepValue(raw, ['EventClasses','EventClass']) || '').toLowerCase();
   const classification = classifyActivity(originalTitle, description, classes);
-  const urlValue = ['WebsiteURL','CalendarURLs','SameAsURLs'].map(name => deepValue(raw, [name])).find(value => text(value?.URL || value) || (Array.isArray(value) && value.length));
-  const url = Array.isArray(urlValue) ? text(urlValue[0]?.URL || urlValue[0]) : text(urlValue?.URL || urlValue);
-  const sourceUrl = /^https?:\/\//i.test(url) && !/\/image\/|\.(?:avif|gif|jpe?g|png|webp)(?:[?#]|$)/i.test(url)
-    ? url : `https://media.taiwan.net.tw/zh-tw/portal/travel/details/event_${id.replace(/^Event_/i,'').toLowerCase()}`;
+  const eventUrls=[...new Set(['WebsiteURL','CalendarURLs','SameAsURLs'].flatMap(name=>{
+    const value=deepValue(raw,[name]);
+    return (Array.isArray(value)?value:[value]).map(item=>text(item?.URL||item)).filter(url=>/^https?:\/\//i.test(url)&&!/\/image\/|\.(?:avif|gif|jpe?g|png|webp)(?:[?#]|$)/i.test(url));
+  }))];
+  const url=eventUrls[0]||'';
+  const sourceUrl = url || `https://media.taiwan.net.tw/zh-tw/portal/travel/details/event_${id.replace(/^Event_/i,'').toLowerCase()}`;
   const sourceHash = createHash('sha256').update(JSON.stringify({originalTitle,start,end,city,district,locationAddress,mapUrl,lat,lng,description,url})).digest('hex');
   const old = oldById.get(id);
   const title = /^20\d{2}/.test(originalTitle) ? originalTitle : `${start.slice(0,4)} ${originalTitle}`;
   const sameEventCore = old && old.city === city && old.start_date === start && old.end_date === end && old.title === title;
+  const sourceRefs=[{name:'交通部觀光署觀光資訊資料庫',url:sourceUrl,location_address:street?locationAddress:'',location_url:mapUrl},...eventUrls.filter(item=>item!==sourceUrl).map(item=>({name:'活動延伸網站',url:item}))];
+  for(const ref of old?.source_refs||[]) if(ref?.detail_researched_at||ref?.detail_description||ref?.transport_info) sourceRefs.push(ref);
+  const mergedRefs=[...new Map(sourceRefs.filter(ref=>ref?.url||ref?.location_url||ref?.location_address).map(ref=>[ref.url||ref.location_url||ref.location_address,ref])).values()];
   return { id, source_id:id, source_hash:sourceHash, status:sameEventCore ? old.status : 'Pending', title, city, district, start_date:start, end_date:end,
     kid_friendly:classification.kid_friendly, category:classification.category, summary,
     lat, lng, location_precision:mapUrl&&hasCoordinates?'event':street?'address':'unknown', source_url:sourceUrl, source_name:'交通部觀光署觀光資訊資料庫',
-    source_refs:[{name:'交通部觀光署觀光資訊資料庫',url:sourceUrl,location_address:street?locationAddress:'',location_url:mapUrl}].filter(ref=>ref.url||ref.location_address||ref.location_url) };
+    source_refs:mergedRefs };
 }
 
 async function main() {
