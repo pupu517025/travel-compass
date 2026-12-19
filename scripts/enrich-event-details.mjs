@@ -14,7 +14,7 @@ const SOCIAL_HOST = /(^|\.)(facebook\.com|instagram\.com|youtube\.com|youtu\.be|
 const TRANSPORT = /接駁車|接駁資訊|大眾運輸|搭乘(?:捷運|公車|台鐵|火車|高鐵|客運)|(?:捷運|公車|台鐵|火車|高鐵|客運)(?:站|線|轉乘|路線)|停車(?:資訊|場)|步行約|機捷|發車時間|班次|免費接駁|shuttle|public transport|railway|\bMRT\b|\bbus\b|parking/i;
 const OFFICIAL_LINK = /官方網站|活動官網|活動網站|活動頁面|活動資訊|交通資訊|交通方式|交通指南|大眾運輸|接駁|交通管制|停車資訊/i;
 const SIGNATURE = /節慶|年度盛事|年度活動|季節限定|地方節|祭典|豐年祭|燈會|燈節|嘉年華|跨年|耶誕城|聖誕城|花季|花火|音樂祭|藝術季|文化季|美食節|農產節|茶博|博覽會|馬拉松|路跑|煙火|民俗|熱氣球|國際|全國|大賞|慶典/;
-const RESEARCH_VERSION=7;
+const RESEARCH_VERSION=8;
 let curatedLinks=[];
 try { curatedLinks=JSON.parse(await readFile(LINKS_PATH,'utf8')); } catch {}
 
@@ -118,14 +118,17 @@ async function fetchPage(url) {
     return {url:response.url,html:await response.text()};
   } catch { return null; }
 }
-function pageRef(page,event) {
+function pageRef(page,event,curated) {
   const description=descriptionFrom(page.html,event.title);
   const transport=transportFrom(page.html);
-  if(!description&&!transport) return null;
-  return {name:meta(page.html,'og:site_name')||event.source_name||'活動資訊來源',url:page.url,detail_description:description,detail_summary:description?cleanSummary(description,event.title,180):'',transport_info:transport,transport_url:transport?page.url:''};
+  const resolvedDescription=curated?.description||description;
+  const resolvedTransport=curated?.transport||transport;
+  if(!resolvedDescription&&!resolvedTransport) return null;
+  return {name:meta(page.html,'og:site_name')||curated?.name||event.source_name||'活動資訊來源',url:page.url,detail_description:resolvedDescription,detail_summary:resolvedDescription?cleanSummary(resolvedDescription,event.title,180):'',transport_info:resolvedTransport,transport_url:resolvedTransport?(curated?.transport_url||page.url):''};
 }
 async function enrich(event) {
-  const extraUrls=curatedLinks.filter(link=>link?.title_pattern&&new RegExp(link.title_pattern,'i').test(event.title||'')).map(link=>link.url);
+  const eventLinks=curatedLinks.filter(link=>link?.title_pattern&&new RegExp(link.title_pattern,'i').test(event.title||''));
+  const extraUrls=eventLinks.flatMap(link=>[link.url,link.transport_url].filter(Boolean));
   const urls=[event.source_url,...(event.source_refs||[]).map(ref=>ref?.url),...extraUrls].filter((url,index,all)=>/^https?:\/\//i.test(url||'')&&all.indexOf(url)===index);
   const existing=event.source_refs||[];
   const researched=existing.find(ref=>ref?.detail_research_version===RESEARCH_VERSION&&ref?.detail_researched_at);
@@ -136,10 +139,14 @@ async function enrich(event) {
     if(pages.some(item=>item.page.url===link.url)) continue;
     const page=await fetchPage(link.url); if(page) pages.push({page,url:link.url});
   }
+    for(const link of eventLinks) if(link.transport_url&&!pages.some(item=>item.page.url===link.transport_url)) {
+      const page=await fetchPage(link.transport_url); if(page) pages.push({page,url:link.transport_url});
+    }
   const refs=[...existing];
   let changed=false;
-  for(const {page} of pages) {
-    const detail=pageRef(page,event);
+    for(const {page} of pages) {
+      const curated=eventLinks.find(link=>link.url===page.url||link.transport_url===page.url);
+      const detail=pageRef(page,event,curated);
     if(!detail) continue;
     const index=refs.findIndex(ref=>ref?.url===detail.url);
     if(index>=0) refs[index]={...refs[index],...detail,detail_researched_at:new Date().toISOString(),detail_research_version:RESEARCH_VERSION};
