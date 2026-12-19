@@ -14,7 +14,7 @@ const SOCIAL_HOST = /(^|\.)(facebook\.com|instagram\.com|youtube\.com|youtu\.be|
 const TRANSPORT = /接駁車|接駁資訊|大眾運輸|搭乘(?:捷運|公車|台鐵|火車|高鐵|客運)|(?:捷運|公車|台鐵|火車|高鐵|客運)(?:站|線|轉乘|路線)|停車(?:資訊|場)|步行約|機捷|發車時間|班次|免費接駁|shuttle|public transport|railway|\bMRT\b|\bbus\b|parking/i;
 const OFFICIAL_LINK = /官方網站|活動官網|活動網站|活動頁面|活動資訊|交通資訊|交通方式|大眾運輸|接駁|交通管制|停車資訊/i;
 const SIGNATURE = /節慶|年度盛事|年度活動|季節限定|地方節|祭典|豐年祭|燈會|燈節|嘉年華|跨年|耶誕城|聖誕城|花季|花火|音樂祭|藝術季|文化季|美食節|農產節|茶博|博覽會|馬拉松|路跑|煙火|民俗|熱氣球|國際|全國|大賞|慶典/;
-const RESEARCH_VERSION=4;
+const RESEARCH_VERSION=5;
 let curatedLinks=[];
 try { curatedLinks=JSON.parse(await readFile(LINKS_PATH,'utf8')); } catch {}
 
@@ -50,19 +50,21 @@ function bodyHtml(html) {
     || '';
 }
 function descriptionFrom(html, title) {
-  const titlePattern=title?new RegExp(String(title).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'ig'):null;
+  const titlePattern=title?new RegExp(String(title).trim().split('').map(char=>char.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('\\s*'),'ig'):null;
   const body=clean(bodyHtml(html)).split(/交通資訊|交通方式|大眾運輸|接駁資訊|停車資訊|如何前往|下載檔案|資料摘要/i)[0];
   const candidates=[structuredEvent(html),meta(html,'description'),meta(html,'og:description'),body]
     .map(raw=>{
       if(!raw)return '';
       let result=raw;
-      const titleAt=title?result.lastIndexOf(title):-1;
-      if(titleAt>=0) result=result.slice(titleAt+title.length);
+        const titleMatches=titlePattern?[...result.matchAll(titlePattern)]:[];
+        const lastTitle=titleMatches.at(-1);
+        const titleAt=lastTitle?.index??-1;
+        if(titleAt>=0) result=result.slice(titleAt+lastTitle[0].length);
       else if(/跳到中央內容區塊|網站導覽|首頁/.test(result)) {
         const contentAt=result.search(/活動簡介|活動介紹|活動內容|活動資訊|發布日期/);
         if(contentAt>=0) result=result.slice(contentAt);
       }
-      result=result.replace(titlePattern||/$^/,' ').replace(/(?:上一則|下一則|回列表|分享至|加入行事曆|下載檔案|資料摘要)[\s\S]*$/i,' ').replace(/\s+/g,' ').trim();
+        result=result.replace(titlePattern||/$^/,' ').replace(/^(?:(?:活動介紹|藝人卡司|活動資訊|活動簡介|首頁|活動列表)\s*[→>｜|]\s*)+/i,' ').replace(/^[\s→>｜|]*(?:活動介紹|藝人卡司|活動資訊|活動簡介|首頁|活動列表)[\s→>｜|]*/i,' ').replace(/(?:上一則|下一則|回列表|分享至|加入行事曆|下載檔案|資料摘要)[\s\S]*$/i,' ').replace(/\s+/g,' ').trim();
       return result;
     })
     .filter(result=>result&&result.length>=30&&!/(?:cookie|javascript|網站導覽|隱私權政策|class=|href=|index-activty)/i.test(result));
@@ -85,8 +87,9 @@ function transportFrom(html) {
     const sentences=structural.split(/[\r\n]+/).flatMap(line=>line.split(/(?<=[。！？!?])\s*/)).map(clean).map(line=>line.replace(/\s+/g,' ').trim()).filter(line=>line.length>=8&&line.length<=360);
     for(const sentence of sentences) {
       const relevant=scopedTransport?TRANSPORT.test(sentence)||/[0-9０-９]|分鐘|發車|班次|一班|票價|轉乘|步行|站|路線|停車|道路|營運/.test(sentence):TRANSPORT.test(sentence);
-      const routeDetail=/接駁|搭乘|轉乘|步行|下車|上車|停車|路線|班次|一班|發車|班距|票價|站點|車站|乘坐|管制|封路/i.test(sentence);
-      if(!relevant||!routeDetail||/交通部|旅遊服務|交通安全|交通資訊網|首頁|網站導覽|相關連結|合作單位|主辦單位/.test(sentence)) continue;
+      const routeDetail=/接駁|搭乘|轉乘|步行約|下車|上車|乘坐至|發車|班次|班距/i.test(sentence);
+      const transportMode=/捷運|機捷|公車|客運|火車|台鐵|高鐵|接駁車|轉運站|shuttle|\bMRT\b|\bbus\b/i.test(sentence);
+      if(!relevant||!routeDetail||!transportMode||/交通部|旅遊服務|交通安全|交通資訊網|首頁|網站導覽|相關連結|合作單位|主辦單位|場地位置圖|交通管制規劃|路線圖|交通圖卡/i.test(sentence)) continue;
       selected.push(sentence);
     }
   }
