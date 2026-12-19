@@ -3,7 +3,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { plainText, cleanSummary } from './event-enrichment.mjs';
+import { plainText, cleanSummary, assessKidFriendly, assessIndoor } from './event-enrichment.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const EVENTS_PATH = resolve(ROOT, 'data/tourism-events.json');
@@ -13,8 +13,8 @@ const USER_AGENT = 'TravelCompassEventResearch/1.0 (+event detail and transport 
 const SOCIAL_HOST = /(^|\.)(facebook\.com|instagram\.com|youtube\.com|youtu\.be|line\.me|line\.voom|x\.com|twitter\.com|tiktok\.com)$/i;
 const TRANSPORT = /接駁車|接駁資訊|大眾運輸|搭乘(?:捷運|公車|台鐵|火車|高鐵|客運)|(?:捷運|公車|台鐵|火車|高鐵|客運)(?:站|線|轉乘|路線)|停車(?:資訊|場)|步行約|機捷|發車時間|班次|免費接駁|shuttle|public transport|railway|\bMRT\b|\bbus\b|parking/i;
 const OFFICIAL_LINK = /官方網站|活動官網|活動網站|活動頁面|活動資訊|交通資訊|交通方式|交通指南|大眾運輸|接駁|交通管制|停車資訊/i;
-const SIGNATURE = /節慶|年度盛事|年度活動|季節限定|地方節|祭典|豐年祭|燈會|燈節|嘉年華|跨年|耶誕城|聖誕城|花季|花火|音樂祭|藝術季|文化季|美食節|農產節|茶博|博覽會|馬拉松|路跑|煙火|民俗|熱氣球|國際|全國|大賞|慶典/;
-const RESEARCH_VERSION=8;
+const SIGNATURE = /節慶|年度盛事|年度活動|季節限定|地方節|祭典|豐年祭|燈會|燈節|嘉年華|跨年|耶誕城|聖誕城|花季|花火|音樂祭|藝術季|文化季|美食|食農|料理|餐飲|咖啡|豆干|豆腐|甜點|農產節|茶博|博覽會|馬拉松|路跑|煙火|民俗|熱氣球|國際|全國|大賞|慶典/;
+const RESEARCH_VERSION=10;
 let curatedLinks=[];
 try { curatedLinks=JSON.parse(await readFile(LINKS_PATH,'utf8')); } catch {}
 
@@ -43,6 +43,53 @@ function structuredEvent(html) {
     } catch {}
   }
   return '';
+}
+function structuredPlace(html) {
+  for (const match of html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    try {
+      const root=JSON.parse(match[1].replace(/^\uFEFF/,''));
+      const visit=value=>{
+        if(!value||typeof value!=='object')return null;
+        const types=Array.isArray(value['@type'])?value['@type']:[value['@type']];
+        if(types.some(type=>/event/i.test(String(type)))){
+          const location=value.location||{};
+          const address=location.address||{};
+          const addressText=typeof address==='string'?address:[address.addressRegion,address.addressLocality,address.streetAddress].filter(Boolean).join('');
+          return {name:typeof location.name==='string'?location.name:'',address:addressText,lat:Number(location.geo?.latitude),lng:Number(location.geo?.longitude)};
+        }
+        for(const child of Array.isArray(value)?value:Object.values(value)){const found=visit(child);if(found)return found;}
+        return null;
+      };
+      const found=visit(root);if(found)return found;
+    } catch {}
+  }
+  const text=clean(bodyHtml(html)||html);
+  const match=text.match(/(?:活動地點|活動場地|舉辦地點|會場|展演地點)[：:\s]*([^。；;\n]{3,100})/);
+  return match?{name:match[1].trim(),address:'',lat:null,lng:null}:null;
+}
+function timeFrom(html) {
+  const found=[];
+  const text=clean(bodyHtml(html)||html);
+  const labeled=/(?:活動時間|開放時間|展演時間|演出時間|亮燈時間|活動時段|入場時間)[：:\s]*([^。；;\n]{2,100})/g;
+  for(const match of text.matchAll(labeled)){
+    const value=match[1].trim();
+    if(/\d{1,2}[:：]\d{2}|全天|全日|不分時段|每日/.test(value))found.push(value.slice(0,100));
+  }
+  for(const match of html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)){
+    try{
+      const visit=value=>{
+        if(!value||typeof value!=='object')return;
+        const types=Array.isArray(value['@type'])?value['@type']:[value['@type']];
+        if(types.some(type=>/event/i.test(String(type)))){
+          const start=String(value.startDate||'').match(/T(\d{2}:\d{2})/),end=String(value.endDate||'').match(/T(\d{2}:\d{2})/);
+          if(start)found.push(end?`${start[1]}–${end[1]}`:start[1]);
+        }
+        for(const child of Array.isArray(value)?value:Object.values(value))visit(child);
+      };
+      visit(JSON.parse(match[1].replace(/^\uFEFF/,'')));
+    }catch{}
+  }
+  return [...new Set(found)].join('；');
 }
 function bodyHtml(html) {
   return html.match(/<(?:main|article)\b[^>]*>([\s\S]*?)<\/(?:main|article)\s*>/i)?.[1]
@@ -121,10 +168,12 @@ async function fetchPage(url) {
 function pageRef(page,event,curated) {
   const description=descriptionFrom(page.html,event.title);
   const transport=transportFrom(page.html);
+  const place=structuredPlace(page.html)||{};
+  const time=timeFrom(page.html);
   const resolvedDescription=curated?.description||description;
   const resolvedTransport=curated?.transport||transport;
-  if(!resolvedDescription&&!resolvedTransport) return null;
-  return {name:meta(page.html,'og:site_name')||curated?.name||event.source_name||'活動資訊來源',url:page.url,detail_description:resolvedDescription,detail_summary:resolvedDescription?cleanSummary(resolvedDescription,event.title,180):'',transport_info:resolvedTransport,transport_url:resolvedTransport?(curated?.transport_url||page.url):''};
+  if(!resolvedDescription&&!resolvedTransport&&!time&&!place.name&&!place.address&&!curated?.location_name) return null;
+  return {name:meta(page.html,'og:site_name')||curated?.name||event.source_name||'活動資訊來源',url:page.url,detail_description:resolvedDescription,detail_summary:resolvedDescription?cleanSummary(resolvedDescription,event.title,180):'',transport_info:resolvedTransport,transport_url:resolvedTransport?(curated?.transport_url||page.url):'',activity_time:time,location_name:curated?.location_name||place.name||'',location_address:place.address||'',location_precision:curated?.location_precision||'',lat:Number.isFinite(place.lat)&&place.lat?place.lat:null,lng:Number.isFinite(place.lng)&&place.lng?place.lng:null,indoor_assessment:curated?.indoor_assessment||''};
 }
 async function enrich(event) {
   const eventLinks=curatedLinks.filter(link=>link?.title_pattern&&new RegExp(link.title_pattern,'i').test(event.title||''));
@@ -132,16 +181,18 @@ async function enrich(event) {
   const urls=[event.source_url,...(event.source_refs||[]).map(ref=>ref?.url),...extraUrls].filter((url,index,all)=>/^https?:\/\//i.test(url||'')&&all.indexOf(url)===index);
   const existing=event.source_refs||[];
   const researched=existing.find(ref=>ref?.detail_research_version===RESEARCH_VERSION&&ref?.detail_researched_at);
-  if(researched&&Date.now()-Date.parse(researched.detail_researched_at)<14*86400000) return false;
+  const researchIsFresh=researched&&Date.now()-Date.parse(researched.detail_researched_at)<14*86400000;
   const pages=[];
-  for(const url of urls.slice(0,2)) { const page=await fetchPage(url); if(page) pages.push({page,url}); }
-  for(const parent of pages.slice(0,2)) for(const link of relatedLinks(parent.page.html,parent.page.url).slice(0,1)) {
-    if(pages.some(item=>item.page.url===link.url)) continue;
-    const page=await fetchPage(link.url); if(page) pages.push({page,url:link.url});
-  }
+  if(!researchIsFresh){
+    for(const url of urls.slice(0,2)) { const page=await fetchPage(url); if(page) pages.push({page,url}); }
+    for(const parent of pages.slice(0,2)) for(const link of relatedLinks(parent.page.html,parent.page.url).slice(0,1)) {
+      if(pages.some(item=>item.page.url===link.url)) continue;
+      const page=await fetchPage(link.url); if(page) pages.push({page,url:link.url});
+    }
     for(const link of eventLinks) if(link.transport_url&&!pages.some(item=>item.page.url===link.transport_url)) {
       const page=await fetchPage(link.transport_url); if(page) pages.push({page,url:link.transport_url});
     }
+  }
   const refs=[...existing];
   let changed=false;
     for(const {page} of pages) {
@@ -153,7 +204,7 @@ async function enrich(event) {
     else refs.push({...detail,detail_researched_at:new Date().toISOString(),detail_research_version:RESEARCH_VERSION});
     changed=true;
   }
-  if(!changed) {
+  if(!changed&&!researchIsFresh) {
     const url=urls[0];
     if(url) {
       const index=refs.findIndex(ref=>ref?.url===url);
@@ -163,6 +214,33 @@ async function enrich(event) {
     }
   }
   if(changed) event.source_refs=refs;
+  const researchedRefs=refs.filter(ref=>ref?.detail_description||ref?.activity_time||ref?.location_name||ref?.location_address||ref?.transport_info);
+  const detailed=researchedRefs.map(ref=>ref.detail_description).filter(Boolean).sort((a,b)=>b.length-a.length)[0]||'';
+  if(detailed)event.detail_description=detailed;
+  const time=researchedRefs.map(ref=>ref.activity_time).find(Boolean);
+  if(time)event.activity_time=time;
+  const curatedLocation=researchedRefs.find(ref=>ref.location_name||ref.location_address)||refs.find(ref=>ref?.location_name||ref?.location_address);
+  if(curatedLocation){
+    event.location_name=curatedLocation.location_name||event.location_name||'';
+    event.location_address=curatedLocation.location_address||event.location_address||'';
+    if(curatedLocation.lat&&curatedLocation.lng){event.lat=curatedLocation.lat;event.lng=curatedLocation.lng;event.location_precision='event';}
+    else if(curatedLocation.location_address){event.location_precision='address';}
+    else if(curatedLocation.location_name){event.location_precision=curatedLocation.location_precision|| (event.location_precision==='event'?'event':'place');}
+  }
+  const evidence=[event.title,event.summary,event.detail_description,...researchedRefs.map(ref=>ref.detail_description)].filter(Boolean).join(' ');
+  const family=assessKidFriendly(evidence);
+  if(family!=='unknown'){event.kid_friendly_assessment=family;event.kid_friendly=family==='yes';}
+  const indoor=researchedRefs.map(ref=>ref.indoor_assessment).find(value=>['indoor','outdoor','mixed'].includes(value))||assessIndoor(evidence);
+  if(indoor!=='unknown'){event.indoor_assessment=indoor;event.category=indoor==='indoor'?'室內':indoor==='outdoor'?'大自然':'市區';}
+  const missing=[];
+  if(!event.start_date||!event.end_date)missing.push('活動日期');
+  if(!event.activity_time)missing.push('活動時間');
+  if(!event.location_name&&!event.location_address||event.location_precision==='unknown'||event.location_precision==='county')missing.push('活動地點');
+  if(!event.detail_description||event.detail_description.length<35)missing.push('活動簡介');
+  if(!['yes','no'].includes(event.kid_friendly_assessment))missing.push('親子友善判斷');
+  if(!['indoor','outdoor','mixed'].includes(event.indoor_assessment))missing.push('室內／戶外判斷');
+  event.missing_fields=missing;
+  if(['Pending','NeedsInfo'].includes(event.status))event.status=missing.length?'NeedsInfo':'Pending';
   return changed;
 }
 async function pool(items,limit,fn) {
@@ -171,10 +249,11 @@ async function pool(items,limit,fn) {
 }
 
 const catalog=JSON.parse(await readFile(EVENTS_PATH,'utf8'));
-const events=(catalog.events||[]).filter(event=>event.status==='Approved'&&event.end_date>=TODAY&&SIGNATURE.test(`${event.title||''} ${event.summary||''}`));
+const events=(catalog.events||[]).filter(event=>['Approved','Pending','NeedsInfo'].includes(event.status)&&event.end_date>=TODAY&&SIGNATURE.test(`${event.title||''} ${event.summary||''}`));
 let enriched=0;
 await pool(events,6,async event=>{if(await enrich(event))enriched++;});
 await writeFile(EVENTS_PATH,JSON.stringify(catalog,null,2)+'\n','utf8');
-const withDescriptions=events.filter(event=>event.source_refs?.some(ref=>ref?.detail_description)).length;
+const withDescriptions=events.filter(event=>event.detail_description||event.source_refs?.some(ref=>ref?.detail_description)).length;
 const withTransport=events.filter(event=>event.source_refs?.some(ref=>ref?.transport_info)).length;
-console.log(`Researched ${events.length} current events; ${enriched} records refreshed; ${withDescriptions} have supplemental descriptions and ${withTransport} have sourced transport details.`);
+const needsInfo=events.filter(event=>event.status==='NeedsInfo').length;
+console.log(`Researched ${events.length} current events; ${enriched} records refreshed; ${withDescriptions} have descriptions, ${withTransport} have sourced transport details, and ${needsInfo} require staff supplementation.`);

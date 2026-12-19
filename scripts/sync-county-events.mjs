@@ -145,9 +145,10 @@ function makeEvent({title, description='', start, end=start, url, source, city, 
     source_hash:hash(`${normalTitle(title)}|${description}|${start}|${end}|${url}`),
     status:'Pending', title:/^20\d{2}/.test(title)?title:`${start.slice(0,4)} ${title}`,
     city, district:place.district, start_date:start, end_date:end,
-    kid_friendly:classification.kid_friendly,
+    kid_friendly:classification.kid_friendly, kid_friendly_assessment:'unknown', indoor_assessment:'unknown',
     category:classification.category, summary:cleanSummary(description,title,50) || '活動內容請參考官方公告。',
     lat:place.lat, lng:place.lng, location_precision:place.location_precision,
+    location_name:place.location_name, location_address:place.location_address, detail_description:'', activity_time:'', missing_fields:[],
     source_url:url || source.url, source_name:source.name,
     source_refs:[{name:source.name,url:url || source.url,location_address:place.location_address,location_name:place.location_name}]
   };
@@ -286,11 +287,12 @@ function mergeDuplicate(events, candidate) {
     if(candidate.summary && candidate.summary !== '活動內容請參考官方公告。') match.summary=candidate.summary;
     else if(!cleanSummary(match.summary,match.title,50)) match.summary='活動內容請參考官方公告。';
     if(sourceUrl && ((match.source_url===sourceUrl)||(match.source_refs||[]).some(ref=>ref.url===sourceUrl)) && candidate.title.length<match.title.length) match.title=candidate.title;
-    if(match.start_date!==candidate.start_date||match.end_date!==candidate.end_date){match.status='Pending';delete match.moderated_at;}
+    if(match.start_date!==candidate.start_date||match.end_date!==candidate.end_date){match.status='NeedsInfo';delete match.moderated_at;}
     match.start_date=candidate.start_date;match.end_date=candidate.end_date;
     if(candidate.district) match.district=candidate.district;
     if(candidate.location_precision==='event' && candidate.lat && candidate.lng){match.lat=candidate.lat;match.lng=candidate.lng;match.location_precision='event';}
     match.kid_friendly=candidate.kid_friendly;
+    if(candidate.kid_friendly_assessment&&candidate.kid_friendly_assessment!=='unknown')match.kid_friendly_assessment=candidate.kid_friendly_assessment;
     match.category=candidate.category;
     return true;
   }
@@ -357,5 +359,5 @@ await writeFile(PREVIEW_PATH,`window.LOCAL_APPROVED_EVENTS = ${JSON.stringify(ap
 await writeFile(ADMIN_DATA_PATH,`window.ADMIN_EVENTS = ${JSON.stringify(events)};\n`,'utf8');
 const summary={fetched_at:new Date().toISOString(),sources:reports.map(({events,...report})=>report),source_count:sources.length,successful:reports.filter(report=>report.status==='ok').length,failed:reports.filter(report=>report.status==='error').length,candidates:reports.reduce((sum,report)=>sum+(report.candidates||0),0),new_pending:imported,merged_duplicates:duplicates,total_events:events.length,approved:approved.length};
 await writeFile(REPORT_PATH,JSON.stringify(summary,null,2)+'\n','utf8');
-console.log(`County sources: ${summary.successful}/${summary.source_count} reachable; ${summary.candidates} candidates; ${imported} new Pending, ${duplicates} merged as duplicates.`);
+console.log(`County sources: ${summary.successful}/${summary.source_count} reachable; ${summary.candidates} candidates; ${imported} new events, ${duplicates} merged as duplicates.`);
 for(const report of reports) console.log(`${report.status==='ok'?'OK':'SKIP'} ${report.city} · ${report.source} · ${report.candidates||0} 筆${report.error?` · ${report.error}`:''}`);

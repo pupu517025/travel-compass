@@ -7,6 +7,8 @@ on:
       - .github/workflows/sync-events.yml
       - data/county-event-sources.json
       - data/event-detail-links.json
+      - supabase/schema.sql
+      - supabase/migrations/**
       - scripts/sync-county-events.mjs
       - scripts/sync-tourism-events.mjs
       - scripts/enrich-event-details.mjs

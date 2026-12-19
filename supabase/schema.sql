@@ -8,15 +8,22 @@ create table if not exists public.events (
   id text primary key,
   source_id text,
   source_hash text,
-  status text not null check (status in ('Pending', 'Approved', 'Rejected')),
+  status text not null check (status in ('NeedsInfo', 'Pending', 'Approved', 'Rejected')),
   title text not null,
   city text not null,
   district text,
   start_date date not null,
   end_date date not null,
   kid_friendly boolean not null default false,
+  kid_friendly_assessment text not null default 'unknown' check (kid_friendly_assessment in ('yes','no','unknown')),
+  indoor_assessment text not null default 'unknown' check (indoor_assessment in ('indoor','outdoor','mixed','unknown')),
   category text,
   summary text,
+  detail_description text,
+  activity_time text,
+  location_name text,
+  location_address text,
+  missing_fields text[] not null default '{}',
   lat double precision,
   lng double precision,
   source_url text,
@@ -68,7 +75,7 @@ grant execute on function public.is_event_admin() to anon, authenticated;
 
 revoke all on public.events from anon, authenticated;
 grant select on public.events to anon, authenticated;
-grant update (status, moderated_at) on public.events to authenticated;
+grant update (status, moderated_at, updated_at, title, city, district, start_date, end_date, kid_friendly, kid_friendly_assessment, indoor_assessment, category, summary, detail_description, activity_time, location_name, location_address, missing_fields, lat, lng, source_url, source_name, source_refs, location_precision) on public.events to authenticated;
 grant all on public.events to service_role;
 
 drop policy if exists "Public can read approved current events" on public.events;

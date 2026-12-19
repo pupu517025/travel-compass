@@ -59,4 +59,21 @@ export function classifyActivity(title, summary, sourceCategory = '') {
   return { kid_friendly:kidFriendly, category };
 }
 
+export function assessKidFriendly(value) {
+  const text = plainText(value).normalize('NFKC');
+  if (/成人限定|限18歲|18歲以上|未滿18歲不得|單身聯誼|品酒|夜店|成人展|不適合兒童|不適合親子|禁止兒童|兒童不宜|親子不宜|adult only|18\+|singles|wine tasting|night ?club/i.test(text)) return 'no';
+  if (/親子友善|適合親子|親子活動|親子體驗|兒童友善|適合兒童|適合帶小孩|全家同樂|闔家|家庭日|兒童節|兒童劇|兒童可入場|全齡|全年齡|不限年齡|family friendly|children welcome|all ages|kids welcome/i.test(text)) return 'yes';
+  return 'unknown';
+}
+
+export function assessIndoor(value) {
+  const text = plainText(value).normalize('NFKC');
+  const indoor = /室內|室內場地|室內展|館內|展覽|博物館|美術館|劇場|演藝廳|音樂廳|圖書館|展演中心|會議室|電影院|戲院|indoor|museum|exhibition|gallery|theatre|theater|concert hall/i.test(text);
+  const outdoor = /戶外|露天|戶外場地|步道|森林|海岸|海邊|草地|公園|河濱|山區|登山|健行|路跑|馬拉松|騎乘|自行車|賞花|野餐|親水|沙灘|outdoor|trail|forest|coast|hiking|marathon|cycling|beach|park|nature/i.test(text);
+  if (indoor && outdoor) return 'mixed';
+  if (indoor) return 'indoor';
+  if (outdoor) return 'outdoor';
+  return 'unknown';
+}
+
 function escapeRegExp(value) { return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }

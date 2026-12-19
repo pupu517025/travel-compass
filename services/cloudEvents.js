@@ -70,6 +70,12 @@
       if (error) throw error;
       return data;
     },
+    async saveAdminEvent(id, patch) {
+      const db = await requireAdmin();
+      const { data, error } = await db.from('events').update({ ...patch, updated_at:new Date().toISOString() }).eq('id', id).select().single();
+      if (error) throw error;
+      return data;
+    },
     subscribePublicUpdates(callback) {
       return requireClient().channel('public-event-updates')
         .on('postgres_changes', { event:'*', schema:'public', table:'events' }, payload => callback(payload))

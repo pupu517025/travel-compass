@@ -119,7 +119,7 @@ function toAppEvent(raw, oldById) {
   for(const ref of old?.source_refs||[]) if(ref?.detail_researched_at||ref?.detail_description||ref?.transport_info) sourceRefs.push(ref);
   const mergedRefs=[...new Map(sourceRefs.filter(ref=>ref?.url||ref?.location_url||ref?.location_address).map(ref=>[ref.url||ref.location_url||ref.location_address,ref])).values()];
   return { id, source_id:id, source_hash:sourceHash, status:sameEventCore ? old.status : 'Pending', title, city, district, start_date:start, end_date:end,
-    kid_friendly:classification.kid_friendly, category:classification.category, summary,
+    kid_friendly:classification.kid_friendly, kid_friendly_assessment:'unknown', indoor_assessment:'unknown', category:classification.category, summary, detail_description:'', activity_time:'', location_name:'', location_address:locationAddress, missing_fields:[],
     lat, lng, location_precision:mapUrl&&hasCoordinates?'event':street?'address':'unknown', source_url:sourceUrl, source_name:'交通部觀光署觀光資訊資料庫',
     source_refs:mergedRefs };
 }
