@@ -14,7 +14,7 @@ const SOCIAL_HOST = /(^|\.)(facebook\.com|instagram\.com|youtube\.com|youtu\.be|
 const TRANSPORT = /接駁車|接駁資訊|大眾運輸|搭乘(?:捷運|公車|台鐵|火車|高鐵|客運)|(?:捷運|公車|台鐵|火車|高鐵|客運)(?:站|線|轉乘|路線)|停車(?:資訊|場)|步行約|機捷|發車時間|班次|免費接駁|shuttle|public transport|railway|\bMRT\b|\bbus\b|parking/i;
 const OFFICIAL_LINK = /官方網站|活動官網|活動網站|活動頁面|活動資訊|交通資訊|交通方式|大眾運輸|接駁|交通管制|停車資訊/i;
 const SIGNATURE = /節慶|年度盛事|年度活動|季節限定|地方節|祭典|豐年祭|燈會|燈節|嘉年華|跨年|耶誕城|聖誕城|花季|花火|音樂祭|藝術季|文化季|美食節|農產節|茶博|博覽會|馬拉松|路跑|煙火|民俗|熱氣球|國際|全國|大賞|慶典/;
-const RESEARCH_VERSION=5;
+const RESEARCH_VERSION=6;
 let curatedLinks=[];
 try { curatedLinks=JSON.parse(await readFile(LINKS_PATH,'utf8')); } catch {}
 
@@ -89,7 +89,7 @@ function transportFrom(html) {
       const relevant=scopedTransport?TRANSPORT.test(sentence)||/[0-9０-９]|分鐘|發車|班次|一班|票價|轉乘|步行|站|路線|停車|道路|營運/.test(sentence):TRANSPORT.test(sentence);
       const routeDetail=/接駁|搭乘|轉乘|步行約|下車|上車|乘坐至|發車|班次|班距/i.test(sentence);
       const transportMode=/捷運|機捷|公車|客運|火車|台鐵|高鐵|接駁車|轉運站|shuttle|\bMRT\b|\bbus\b/i.test(sentence);
-      if(!relevant||!routeDetail||!transportMode||/交通部|旅遊服務|交通安全|交通資訊網|首頁|網站導覽|相關連結|合作單位|主辦單位|場地位置圖|交通管制規劃|路線圖|交通圖卡/i.test(sentence)) continue;
+      if(!relevant||!routeDetail||!transportMode||/交通部|旅遊服務|交通安全|交通資訊網|首頁|網站導覽|相關連結|合作單位|主辦單位|場地位置圖|交通管制規劃|路線圖|交通圖卡|免費接駁車[：:]?/i.test(sentence)) continue;
       selected.push(sentence);
     }
   }
