@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/sync-events.yml
       - data/county-event-sources.json
+      - data/event-detail-links.json
       - scripts/sync-county-events.mjs
       - scripts/sync-tourism-events.mjs
       - scripts/enrich-event-details.mjs

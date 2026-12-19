@@ -7,12 +7,16 @@ import { plainText, cleanSummary } from './event-enrichment.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const EVENTS_PATH = resolve(ROOT, 'data/tourism-events.json');
+const LINKS_PATH = resolve(ROOT, 'data/event-detail-links.json');
 const TODAY = new Date().toLocaleDateString('sv-SE', { timeZone:'Asia/Taipei' });
 const USER_AGENT = 'TravelCompassEventResearch/1.0 (+event detail and transport citation)';
 const SOCIAL_HOST = /(^|\.)(facebook\.com|instagram\.com|youtube\.com|youtu\.be|line\.me|line\.voom|x\.com|twitter\.com|tiktok\.com)$/i;
-const TRANSPORT = /交通資訊|交通方式|大眾運輸|如何前往|接駁|交通管制|停車資訊|停車場|公車|捷運|台鐵|火車|高鐵|客運|步行約|搭乘|shuttle|public transport|railway|\bMRT\b|\bbus\b|parking/i;
+const TRANSPORT = /接駁車|接駁資訊|大眾運輸|搭乘(?:捷運|公車|台鐵|火車|高鐵|客運)|(?:捷運|公車|台鐵|火車|高鐵|客運)(?:站|線|轉乘|路線)|停車(?:資訊|場)|步行約|機捷|發車時間|班次|免費接駁|shuttle|public transport|railway|\bMRT\b|\bbus\b|parking/i;
 const OFFICIAL_LINK = /官方網站|活動官網|活動網站|活動頁面|活動資訊|交通資訊|交通方式|大眾運輸|接駁|交通管制|停車資訊/i;
 const SIGNATURE = /節慶|年度盛事|年度活動|季節限定|地方節|祭典|豐年祭|燈會|燈節|嘉年華|跨年|耶誕城|聖誕城|花季|花火|音樂祭|藝術季|文化季|美食節|農產節|茶博|博覽會|馬拉松|路跑|煙火|民俗|熱氣球|國際|全國|大賞|慶典/;
+const RESEARCH_VERSION=3;
+let curatedLinks=[];
+try { curatedLinks=JSON.parse(await readFile(LINKS_PATH,'utf8')); } catch {}
 
 const decode = value => String(value || '').replace(/&nbsp;|&#160;/gi,' ').replace(/&amp;/gi,'&').replace(/&quot;/gi,'"').replace(/&#39;|&apos;/gi,"'").replace(/&lt;/gi,'<').replace(/&gt;/gi,'>').replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n))).replace(/&#x([\da-f]+);/gi,(_,n)=>String.fromCodePoint(parseInt(n,16)));
 const clean = value => plainText(decode(value));
@@ -47,23 +51,42 @@ function bodyHtml(html) {
 }
 function descriptionFrom(html, title) {
   const titlePattern=title?new RegExp(String(title).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'ig'):null;
-  const body=clean(bodyHtml(html)).split(/交通資訊|交通方式|大眾運輸|接駁資訊|停車資訊|如何前往/i)[0];
-  const candidates=[structuredEvent(html),body,meta(html,'description'),meta(html,'og:description')]
-    .map(raw=>raw&&raw.replace(titlePattern||/$^/,' ').replace(/(?:上一則|下一則|回列表|分享至|加入行事曆)[\s\S]*$/i,' ').replace(/\s+/g,' ').trim())
+  const body=clean(bodyHtml(html)).split(/交通資訊|交通方式|大眾運輸|接駁資訊|停車資訊|如何前往|下載檔案|資料摘要/i)[0];
+  const candidates=[structuredEvent(html),meta(html,'description'),meta(html,'og:description'),body]
+    .map(raw=>{
+      if(!raw)return '';
+      let result=raw;
+      const titleAt=title?result.lastIndexOf(title):-1;
+      if(titleAt>=0) result=result.slice(titleAt+title.length);
+      else if(/跳到中央內容區塊|網站導覽|首頁/.test(result)) {
+        const contentAt=result.search(/活動簡介|活動介紹|活動內容|活動資訊|發布日期/);
+        if(contentAt>=0) result=result.slice(contentAt);
+      }
+      result=result.replace(titlePattern||/$^/,' ').replace(/(?:上一則|下一則|回列表|分享至|加入行事曆|下載檔案|資料摘要)[\s\S]*$/i,' ').replace(/\s+/g,' ').trim();
+      return result;
+    })
     .filter(result=>result&&result.length>=30&&!/(?:cookie|javascript|網站導覽|隱私權政策|class=|href=|index-activty)/i.test(result));
   const result=candidates.sort((a,b)=>b.length-a.length)[0]||'';
   return Array.from(result).slice(0,1600).join('');
 }
 function transportFrom(html) {
-  const structural = html.replace(/<(?:br|\/p|\/li|\/div|\/h[1-6]|\/tr|\/td)\b[^>]*>/gi,'\n').replace(/<[^>]*>/g,' ');
-  const lines = structural.split(/[\r\n]+/).map(clean).map(line=>line.replace(/\s+/g,' ').trim()).filter(line=>line.length>=8);
+  const sectionHtml=html.replace(/<(script|style|nav|header|footer)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,' ');
+  const headings=[...sectionHtml.matchAll(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1\s*>/gi)];
+  const transportHeadings=headings.filter(item=>/交通資訊|交通方式|大眾運輸|接駁資訊|停車資訊|交通管制|如何前往/i.test(clean(item[2])));
+  const sections=transportHeadings.map(heading=>{
+    const next=headings.find(item=>item.index>heading.index&&Number(item[1])<=Number(heading[1]));
+    return sectionHtml.slice(heading.index,next?.index??heading.index+9000);
+  });
+  const sources=sections.length?sections:[bodyHtml(sectionHtml)||sectionHtml];
   const selected=[];
-  for(let i=0;i<lines.length;i++) {
-    if(!TRANSPORT.test(lines[i])) continue;
-    selected.push(lines[i]);
-    for(let j=i+1;j<Math.min(lines.length,i+3);j++) {
-      if(/^(?:注意事項|活動時間|活動地點|主辦單位|聯絡資訊|相關連結)/.test(lines[j])) break;
-      if(TRANSPORT.test(lines[j])||/[0-9０-９]|站|線|路|接駁|方向|分鐘|發車|班次/.test(lines[j])) selected.push(lines[j]);
+  const scopedTransport=sections.length>0;
+  for(const source of sources) {
+    const structural=source.replace(/<(?:br|\/p|\/li|\/div|\/h[1-6]|\/tr|\/td)\b[^>]*>/gi,'\n').replace(/<[^>]*>/g,' ');
+    const sentences=structural.split(/[\r\n]+/).flatMap(line=>line.split(/(?<=[。！？!?])\s*/)).map(clean).map(line=>line.replace(/\s+/g,' ').trim()).filter(line=>line.length>=8&&line.length<=360);
+    for(const sentence of sentences) {
+      const relevant=scopedTransport?TRANSPORT.test(sentence)||/[0-9０-９]|分鐘|發車|班次|票價|轉乘|步行|站|路線|停車|道路|營運/.test(sentence):TRANSPORT.test(sentence);
+      if(!relevant||/交通部|旅遊服務|交通安全|交通資訊網|首頁|網站導覽|相關連結|合作單位|主辦單位/.test(sentence)) continue;
+      selected.push(sentence);
     }
   }
   const text=[...new Set(selected)].join('；').replace(/\s+/g,' ').trim();
@@ -98,29 +121,32 @@ function pageRef(page,event) {
   return {name:meta(page.html,'og:site_name')||event.source_name||'活動資訊來源',url:page.url,detail_description:description,detail_summary:description?cleanSummary(description,event.title,180):'',transport_info:transport,transport_url:transport?page.url:''};
 }
 async function enrich(event) {
-  const urls=[event.source_url,...(event.source_refs||[]).map(ref=>ref?.url)].filter((url,index,all)=>/^https?:\/\//i.test(url||'')&&all.indexOf(url)===index);
+  const extraUrls=curatedLinks.filter(link=>link?.title_pattern&&new RegExp(link.title_pattern,'i').test(event.title||'')).map(link=>link.url);
+  const urls=[event.source_url,...(event.source_refs||[]).map(ref=>ref?.url),...extraUrls].filter((url,index,all)=>/^https?:\/\//i.test(url||'')&&all.indexOf(url)===index);
   const existing=event.source_refs||[];
-  const researched=existing.find(ref=>ref?.detail_researched_at);
+  const researched=existing.find(ref=>ref?.detail_research_version===RESEARCH_VERSION&&ref?.detail_researched_at);
   if(researched&&Date.now()-Date.parse(researched.detail_researched_at)<14*86400000) return false;
   const pages=[];
   for(const url of urls.slice(0,2)) { const page=await fetchPage(url); if(page) pages.push({page,url}); }
-  const eventPage=pages[0];
-  if(eventPage) for(const link of relatedLinks(eventPage.page.html,eventPage.page.url).slice(0,2)) { const page=await fetchPage(link.url); if(page) pages.push({page,url:link.url}); }
+  for(const parent of pages.slice(0,2)) for(const link of relatedLinks(parent.page.html,parent.page.url).slice(0,1)) {
+    if(pages.some(item=>item.page.url===link.url)) continue;
+    const page=await fetchPage(link.url); if(page) pages.push({page,url:link.url});
+  }
   const refs=[...existing];
   let changed=false;
   for(const {page} of pages) {
     const detail=pageRef(page,event);
     if(!detail) continue;
     const index=refs.findIndex(ref=>ref?.url===detail.url);
-    if(index>=0) refs[index]={...refs[index],...detail,detail_researched_at:new Date().toISOString()};
-    else refs.push({...detail,detail_researched_at:new Date().toISOString()});
+    if(index>=0) refs[index]={...refs[index],...detail,detail_researched_at:new Date().toISOString(),detail_research_version:RESEARCH_VERSION};
+    else refs.push({...detail,detail_researched_at:new Date().toISOString(),detail_research_version:RESEARCH_VERSION});
     changed=true;
   }
   if(!changed) {
     const url=urls[0];
     if(url) {
       const index=refs.findIndex(ref=>ref?.url===url);
-      const marker={...(index>=0?refs[index]:{url,name:event.source_name||'活動資訊來源'}),detail_researched_at:new Date().toISOString()};
+      const marker={...(index>=0?refs[index]:{url,name:event.source_name||'活動資訊來源'}),detail_researched_at:new Date().toISOString(),detail_research_version:RESEARCH_VERSION};
       if(index>=0) refs[index]=marker; else refs.push(marker);
       changed=true;
     }
@@ -138,4 +164,6 @@ const events=(catalog.events||[]).filter(event=>event.status==='Approved'&&event
 let enriched=0;
 await pool(events,6,async event=>{if(await enrich(event))enriched++;});
 await writeFile(EVENTS_PATH,JSON.stringify(catalog,null,2)+'\n','utf8');
-console.log(`Researched ${events.length} current events; ${enriched} records gained or refreshed cited descriptions/transport details.`);
+const withDescriptions=events.filter(event=>event.source_refs?.some(ref=>ref?.detail_description)).length;
+const withTransport=events.filter(event=>event.source_refs?.some(ref=>ref?.transport_info)).length;
+console.log(`Researched ${events.length} current events; ${enriched} records refreshed; ${withDescriptions} have supplemental descriptions and ${withTransport} have sourced transport details.`);
