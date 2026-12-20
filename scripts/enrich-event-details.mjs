@@ -148,7 +148,7 @@ function pageRef(page,event,curated) {
 
   const resolvedDescription=curated?.description||description;
   const resolvedTransport=curated?.transport||transport;
-  if(!resolvedDescription&&!resolvedTransport&&!time&&!place.name&&!place.address&&!curated?.location_name) return null;
+  if(!resolvedDescription&&!resolvedTransport&&!place.name&&!place.address&&!curated?.location_name) return null;
   return {name:meta(page.html,'og:site_name')||curated?.name||event.source_name||'活動資訊來源',url:page.url,detail_description:resolvedDescription,detail_summary:resolvedDescription?cleanSummary(resolvedDescription,event.title,180):'',transport_info:resolvedTransport,transport_url:resolvedTransport?(curated?.transport_url||page.url):'',location_name:curated?.location_name||place.name||'',location_address:place.address||'',location_precision:curated?.location_precision||'',lat:Number.isFinite(place.lat)&&place.lat?place.lat:null,lng:Number.isFinite(place.lng)&&place.lng?place.lng:null,indoor_assessment:curated?.indoor_assessment||''};
 }
 async function enrich(event) {
