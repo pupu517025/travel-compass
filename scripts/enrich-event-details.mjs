@@ -14,7 +14,7 @@ const SOCIAL_HOST = /(^|\.)(facebook\.com|instagram\.com|youtube\.com|youtu\.be|
 const TRANSPORT = /接駁車|接駁資訊|大眾運輸|搭乘(?:捷運|公車|台鐵|火車|高鐵|客運)|(?:捷運|公車|台鐵|火車|高鐵|客運)(?:站|線|轉乘|路線)|停車(?:資訊|場)|步行約|機捷|發車時間|班次|免費接駁|shuttle|public transport|railway|\bMRT\b|\bbus\b|parking/i;
 const OFFICIAL_LINK = /官方網站|活動官網|活動網站|活動頁面|活動資訊|交通資訊|交通方式|交通指南|大眾運輸|接駁|交通管制|停車資訊/i;
 const SIGNATURE = /節慶|年度盛事|年度活動|季節限定|地方節|祭典|豐年祭|燈會|燈節|嘉年華|跨年|耶誕城|聖誕城|花季|花火|音樂祭|藝術季|文化季|美食|食農|料理|餐飲|咖啡|豆干|豆腐|甜點|農產節|茶博|博覽會|馬拉松|路跑|煙火|民俗|熱氣球|國際|全國|大賞|慶典/;
-const RESEARCH_VERSION=10;
+const RESEARCH_VERSION=11;
 let curatedLinks=[];
 try { curatedLinks=JSON.parse(await readFile(LINKS_PATH,'utf8')); } catch {}
 
@@ -141,6 +141,76 @@ async function fetchPage(url) {
     return {url:response.url,html:await response.text()};
   } catch { return null; }
 }
+function normalizedMatchText(value) { return plainText(value).normalize('NFKC').toLocaleLowerCase().replace(/20\d{2}/g,'').replace(/[\s\p{P}\p{S}]+/gu,''); }
+function resultRelevance(event,result) {
+  const title=normalizedMatchText(event.title), target=normalizedMatchText(`${result.title} ${result.snippet}`);
+  if(!title||!target)return 0;
+  const year=String(event.title||'').match(/20\d{2}/)?.[0]||String(event.start_date||'').slice(0,4);
+  const resultTitleYears=[...String(result.title||'').matchAll(/20\d{2}/g)].map(match=>match[0]);
+  if(year&&resultTitleYears.length&&!resultTitleYears.includes(year))return 0;
+  if(target.includes(title))return 1;
+  const shorter=title.replace(/(?:活動|系列|主題)/g,'');
+  if(shorter.length>=5&&target.includes(shorter))return .9;
+  const grams=value=>new Set(Array.from(value).slice(0,-1).map((char,index)=>char+Array.from(value)[index+1]));
+  const expected=grams(shorter),actual=grams(target);let matches=0;for(const gram of expected)if(actual.has(gram))matches++;
+  return expected.size?matches/expected.size:0;
+}
+function searchResults(html) {
+  const starts=[...html.matchAll(/<div\b[^>]*class=["'][^"']*\bresult\s+results_links\b[^"']*["'][^>]*>/gi)].map(match=>match.index);
+  const found=[];
+  for(let i=0;i<starts.length;i++){
+    const block=html.slice(starts[i],starts[i+1]??html.length);
+    const anchor=[...block.matchAll(/<a\b[^>]*class=["'][^"']*\bresult__a\b[^"']*["'][^>]*>[\s\S]*?<\/a\s*>/gi)][0]?.[0];
+    if(!anchor)continue;
+    const rawUrl=decode(attr(anchor,'href'));
+    const title=clean(anchor.match(/<a\b[^>]*>([\s\S]*?)<\/a\s*>/i)?.[1]||'');
+    const snippetHtml=block.match(/<a\b[^>]*class=["'][^"']*\bresult__snippet\b[^"']*["'][^>]*>([\s\S]*?)<\/a\s*>/i)?.[1]||'';
+    const snippet=clean(snippetHtml);
+    try{
+      let url=new URL(rawUrl,'https://html.duckduckgo.com');
+      if(/(^|\.)duckduckgo\.com$/i.test(url.hostname)&&url.pathname==='/l/'){
+        const target=url.searchParams.get('uddg');if(!target)continue;url=new URL(target);
+      }
+      if(!/^https?:$/.test(url.protocol)||SOCIAL_HOST.test(url.hostname))continue;
+      found.push({url:url.href,title,snippet});
+    }catch{}
+  }
+  return [...new Map(found.map(item=>[item.url,item])).values()];
+}
+async function searchWeb(query) {
+  try{
+    const url=new URL('https://html.duckduckgo.com/html/');url.searchParams.set('q',query);
+    const response=await fetch(url,{headers:{'user-agent':USER_AGENT,accept:'text/html,application/xhtml+xml','accept-language':'zh-TW,zh;q=0.9,en;q=0.7'},signal:AbortSignal.timeout(12000)});
+    if(!response.ok)return [];
+    return searchResults(await response.text());
+  }catch{return [];}
+}
+async function searchEventDescription(event,refs) {
+  const searchIsFresh=refs.some(ref=>ref?.web_search_source_hash===event.source_hash&&Date.now()-Date.parse(ref.web_search_attempted_at||'')<14*86400000);
+  if(searchIsFresh)return null;
+  const queries=[`"${event.title}" ${event.city||''} 活動簡介`,`${event.title} ${event.city||''} 活動 主辦單位`];
+  let candidates=[];
+  for(const query of queries){
+    const results=await searchWeb(query);
+    candidates=results.map(result=>({...result,relevance:resultRelevance(event,result)})).filter(result=>result.relevance>=.38);
+    if(candidates.length)break;
+  }
+  const originalHost=(()=>{try{return new URL(event.source_url).hostname}catch{return ''}})();
+  const officialScore=url=>{try{const host=new URL(url).hostname.toLowerCase();return /(?:^|\.)gov\.tw$/.test(host)||/\.gov$/.test(host)?100:originalHost&&host===originalHost?60:0}catch{return 0}};
+  candidates.sort((a,b)=>(b.relevance*100+officialScore(b.url))-(a.relevance*100+officialScore(a.url)));
+  for(const candidate of candidates.slice(0,3)){
+    const page=await fetchPage(candidate.url);
+    const pageDescription=page?descriptionFrom(page.html,event.title):'';
+    const pageSummary=cleanSummary(pageDescription,event.title,180);
+    const snippetSummary=cleanSummary(candidate.snippet,event.title,180);
+    const description=Array.from(pageSummary).length>=25?pageDescription:Array.from(snippetSummary).length>=25?snippetSummary:'';
+    if(!description)continue;
+    const finalUrl=page?.url||candidate.url;
+    const finalName=page?meta(page.html,'og:site_name')||candidate.title:candidate.title||'網路搜尋結果';
+    return {url:finalUrl,name:finalName,detail_description:description,detail_summary:cleanSummary(description,event.title,180),web_search_source_hash:event.source_hash,web_search_attempted_at:new Date().toISOString(),detail_researched_at:new Date().toISOString(),detail_research_version:RESEARCH_VERSION};
+  }
+  return {url:'https://html.duckduckgo.com/html/?q='+encodeURIComponent(`"${event.title}" ${event.city||''} 活動簡介`),name:'網路搜尋紀錄',web_search_source_hash:event.source_hash,web_search_attempted_at:new Date().toISOString(),detail_research_version:RESEARCH_VERSION};
+}
 function pageRef(page,event,curated) {
   const description=descriptionFrom(page.html,event.title);
   const transport=transportFrom(page.html);
@@ -189,6 +259,20 @@ async function enrich(event) {
       changed=true;
     }
   }
+  const sourceDescriptionExists=refs.some(ref=>Array.from(cleanSummary(ref?.detail_description,event.title,180)).length>=25);
+  const currentDescription=cleanSummary(event.detail_description,event.title,180);
+  const currentSummary=cleanSummary(event.summary,event.title,180);
+  const needsWebSearch=!sourceDescriptionExists&&(!currentDescription||currentDescription===currentSummary);
+  if(needsWebSearch){
+    webSearchAttempts++;
+    const result=await searchEventDescription(event,refs);
+    if(result){
+      const index=refs.findIndex(ref=>ref?.url===result.url);
+      if(index>=0)refs[index]={...refs[index],...result};else refs.push(result);
+      changed=true;
+      if(result.detail_description)webSearchFound++;
+    }
+  }
   if(changed) event.source_refs=refs;
   const researchedRefs=refs.filter(ref=>ref?.detail_description||ref?.location_name||ref?.location_address||ref?.transport_info);
   const detailed=researchedRefs.map(ref=>ref.detail_description).filter(Boolean).sort((a,b)=>b.length-a.length)[0]||'';
@@ -227,9 +311,11 @@ async function pool(items,limit,fn) {
 const catalog=JSON.parse(await readFile(EVENTS_PATH,'utf8'));
 const events=(catalog.events||[]).filter(event=>['Approved','Pending','NeedsInfo'].includes(event.status)&&event.end_date>=TODAY&&SIGNATURE.test(`${event.title||''} ${event.summary||''}`));
 let enriched=0;
+let webSearchAttempts=0;
+let webSearchFound=0;
 await pool(events,6,async event=>{if(await enrich(event))enriched++;});
 await writeFile(EVENTS_PATH,JSON.stringify(catalog,null,2)+'\n','utf8');
 const withDescriptions=events.filter(event=>event.detail_description||event.source_refs?.some(ref=>ref?.detail_description)).length;
 const withTransport=events.filter(event=>event.source_refs?.some(ref=>ref?.transport_info)).length;
 const needsInfo=events.filter(event=>event.status==='NeedsInfo').length;
-console.log(`Researched ${events.length} current events; ${enriched} records refreshed; ${withDescriptions} have descriptions, ${withTransport} have sourced transport details, and ${needsInfo} require staff supplementation.`);
+console.log(`Researched ${events.length} current events; ${enriched} records refreshed; web search ran for ${webSearchAttempts} events and found descriptions for ${webSearchFound}; ${withDescriptions} have descriptions, ${withTransport} have sourced transport details, and ${needsInfo} require staff supplementation.`);
