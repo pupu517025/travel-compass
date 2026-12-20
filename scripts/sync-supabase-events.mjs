@@ -3,6 +3,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assessUnpublishedActivity } from './event-enrichment.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const EVENTS_PATH = resolve(ROOT, 'data/tourism-events.json');
@@ -69,6 +70,14 @@ for (const event of catalog.events || []) {
     event.missing_fields=missingFields(event);
     if(['Pending','NeedsInfo'].includes(event.status))event.status=event.missing_fields.length?'NeedsInfo':'Pending';
   }
+  if (['Pending','NeedsInfo'].includes(event.status)) {
+    const assessment = assessUnpublishedActivity(event);
+    if (assessment.kid_friendly_assessment !== 'unknown') event.kid_friendly_assessment = assessment.kid_friendly_assessment;
+    if (['indoor','outdoor','mixed'].includes(assessment.indoor_assessment)) event.indoor_assessment = assessment.indoor_assessment;
+    event.kid_friendly = event.kid_friendly_assessment === 'yes';
+    event.missing_fields = missingFields(event);
+    event.status = event.missing_fields.length ? 'NeedsInfo' : 'Pending';
+  }
   event.updated_at = previous?.updated_at || now;
 }
 
@@ -80,8 +89,14 @@ const rows = (catalog.events || []).map(event => {
   return row;
 });
 const changedRows = [];
+let newlyAssessedKid = 0;
+let newlyAssessedVenue = 0;
 for (const row of rows) {
   const previous = remoteById.get(row.id);
+  if (['Pending','NeedsInfo'].includes(row.status)) {
+    if (row.kid_friendly_assessment !== 'unknown' && previous?.kid_friendly_assessment !== row.kid_friendly_assessment) newlyAssessedKid++;
+    if (['indoor','outdoor','mixed'].includes(row.indoor_assessment) && previous?.indoor_assessment !== row.indoor_assessment) newlyAssessedVenue++;
+  }
   if (previous && columns.filter(column => column !== 'updated_at').every(column => stable(row[column]) === stable(previous[column]))) {
     row.updated_at = previous.updated_at;
   } else {
@@ -113,4 +128,4 @@ await writeFile(EVENTS_PATH, JSON.stringify(catalog, null, 2) + '\n', 'utf8');
 const approved = catalog.events.filter(event => event.status === 'Approved');
 await writeFile(PREVIEW_PATH, `window.LOCAL_APPROVED_EVENTS = ${JSON.stringify(approved)};\n`, 'utf8');
 await writeFile(ADMIN_PATH, `window.ADMIN_EVENTS = ${JSON.stringify(catalog.events)};\n`, 'utf8');
-console.log(`Synchronized ${rows.length} current events to Supabase (${changedRows.length} changed); removed ${removedExpired} expired events (previously ${expiredBeforeSync}); ${approved.length} approved, ${catalog.events.filter(event=>event.status==='Pending').length} awaiting review, and ${catalog.events.filter(event=>event.status==='NeedsInfo').length} needing staff information.`);
+console.log(`Synchronized ${rows.length} current events to Supabase (${changedRows.length} changed); assessed ${newlyAssessedKid} unpublished family labels and ${newlyAssessedVenue} indoor/outdoor labels; removed ${removedExpired} expired events (previously ${expiredBeforeSync}); ${approved.length} approved, ${catalog.events.filter(event=>event.status==='Pending').length} awaiting review, and ${catalog.events.filter(event=>event.status==='NeedsInfo').length} needing staff information.`);

@@ -76,4 +76,34 @@ export function assessIndoor(value) {
   return 'unknown';
 }
 
+// Conservative first pass for activities that have not been published yet.
+// The explicit-source rules above remain authoritative; these rules use clear
+// event formats when the official page omits an explicit family/venue label.
+export function assessUnpublishedActivity(event) {
+  const evidence = plainText([
+    event?.title, event?.summary, event?.detail_description, event?.activity_time,
+    event?.location_name, event?.location_address,
+    ...(event?.source_refs || []).flatMap(ref => [ref?.detail_description, ref?.detail_summary, ref?.location_name, ref?.location_address])
+  ].filter(Boolean).join(' ')).normalize('NFKC');
+  const explicitKid = assessKidFriendly(evidence);
+  const kidNegative = /成人限定|限18歲|18歲以上|未滿18歲不得|單身聯誼|品酒|成人展|不適合兒童|不適合親子|禁止兒童|兒童不宜|親子不宜|adult only|18\+/i.test(evidence);
+  const kidPositiveFormat = /親子|兒童|孩童|小朋友|幼兒|家庭日|闔家|全家同樂|全齡|全年齡|兒童劇|兒童節|親子手作|耶誕|聖誕|燈會|燈節|花季|花海|花卉|市集|嘉年華|祭典|廟會|民俗|藝術季|文化季|地方節|農產節|美食節|豆干|豆腐|農村派對|光影展|光影節|花燈|花毯|設計展|木雕藝術節|科學節|展覽|美展|博覽會|音樂節|音樂祭|生活節|旅遊節|夏日節|仲夏節|觀光節|豐年節|媽祖|星空季|螢火季|賞櫻|賞楓|花火節|文化觀光季|婚禮/i.test(evidence);
+  const challengingParticipation = /馬拉松|自行車賽|單車賽|自行車旅遊節|泳渡|登山賽|越野賽|挑戰賽|鐵人三項|環花東365|花蓮200\s*[&及與]\s*100/i.test(evidence);
+  let kid = explicitKid;
+  if (kid === 'unknown') {
+    if (kidNegative || challengingParticipation) kid = 'no';
+    else if (kidPositiveFormat) kid = 'yes';
+  }
+
+  let indoor = assessIndoor(evidence);
+  if (indoor === 'unknown') {
+    const indoorFormat = /展覽|美術展|美展|博物館|美術館|劇場|戲劇|音樂廳|演藝廳|講座|論壇|研討會|讀書會|書店|電影|影展|工作坊|手作體驗|室內展|文化館|文化中心|展演中心|圖書館|館慶|商場|百貨|宴會|豆宴|會員展|書法展|藝術博覽會|美食展|國際書展|時裝週|時裝展|文化創意博覽會|茶業博覽會|茶博覽會|農業博覽會|展售會|商展|旅展|書展/i.test(evidence);
+    const outdoorFormat = /戶外|露天|街頭|老街|街區|公園|河濱|海岸|海邊|山區|古道|步道|花田|花海|田中|田野|廣場|煙火|跨年晚會|跨年演唱會|路跑|馬拉松|自行車賽|泳渡|野餐|農村|夜巡|巡禮|踩舞|海島開唱|花燈|燈會|燈節|光影節|花季|花毯|祭典|廟會|嘉年華|市集|農村派對|戶外表演|公路賽|高空煙火|跨河煙火|耶誕城|聖誕城|耶誕樹|聖誕樹|星空|螢火|花火|火旁龍|賞鷹|賞櫻|賞楓|森林|濕地|農場|水岸|宮廟|繞境|豐年節|跑水節|湖畔|海上|山谷|戶外音樂會/i.test(evidence);
+    if (indoorFormat && outdoorFormat) indoor = 'mixed';
+    else if (indoorFormat) indoor = 'indoor';
+    else if (outdoorFormat) indoor = 'outdoor';
+  }
+  return { kid_friendly_assessment:kid, indoor_assessment:indoor, evidence_text:evidence };
+}
+
 function escapeRegExp(value) { return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
