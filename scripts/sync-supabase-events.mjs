@@ -42,7 +42,6 @@ function stable(value) {
 function missingFields(event) {
   const missing=[];
   if(!event.start_date||!event.end_date)missing.push('活動日期');
-  if(!event.activity_time)missing.push('活動時間');
   if((!event.location_name&&!event.location_address)||event.location_precision==='unknown'||event.location_precision==='county')missing.push('活動地點');
   if(!event.detail_description||event.detail_description.length<35)missing.push('活動簡介');
   if(!['yes','no'].includes(event.kid_friendly_assessment))missing.push('親子友善判斷');
@@ -58,10 +57,11 @@ function mergeRefs(local=[],remote=[]) {
 for (const event of catalog.events || []) {
   const previous = remoteById.get(event.id);
   if (previous && previous.source_hash === event.source_hash) {
-    for(const field of ['kid_friendly','kid_friendly_assessment','indoor_assessment','summary','detail_description','activity_time','location_name','location_address','missing_fields','lat','lng','location_precision']) {
+    for(const field of ['kid_friendly','kid_friendly_assessment','indoor_assessment','summary','detail_description','location_name','location_address','missing_fields','lat','lng','location_precision']) {
       if(previous[field]!==null&&previous[field]!==undefined)event[field]=previous[field];
     }
     event.source_refs=mergeRefs(event.source_refs,previous.source_refs);
+    event.source_refs=event.source_refs.map(ref=>{const {activity_time,...rest}=ref||{};return rest;});
     const missing=missingFields(event);
     event.missing_fields=missing;
     event.status=['Approved','Rejected'].includes(previous.status)?previous.status:(missing.length?'NeedsInfo':'Pending');
@@ -70,14 +70,18 @@ for (const event of catalog.events || []) {
     event.missing_fields=missingFields(event);
     if(['Pending','NeedsInfo'].includes(event.status))event.status=event.missing_fields.length?'NeedsInfo':'Pending';
   }
+  const assessment = assessUnpublishedActivity(event);
   if (['Pending','NeedsInfo'].includes(event.status)) {
-    const assessment = assessUnpublishedActivity(event);
     if (assessment.kid_friendly_assessment !== 'unknown') event.kid_friendly_assessment = assessment.kid_friendly_assessment;
-    if (['indoor','outdoor','mixed'].includes(assessment.indoor_assessment)) event.indoor_assessment = assessment.indoor_assessment;
     event.kid_friendly = event.kid_friendly_assessment === 'yes';
-    event.missing_fields = missingFields(event);
-    event.status = event.missing_fields.length ? 'NeedsInfo' : 'Pending';
   }
+  if (!['indoor','outdoor','mixed'].includes(event.indoor_assessment)) {
+    event.indoor_assessment = ['indoor','outdoor','mixed'].includes(assessment.indoor_assessment) ? assessment.indoor_assessment : 'outdoor';
+  }
+  event.activity_time = null;
+  event.source_refs=(event.source_refs||[]).map(ref=>{const {activity_time,...rest}=ref||{};return rest;});
+  event.missing_fields = missingFields(event);
+  if (['Pending','NeedsInfo'].includes(event.status)) event.status = event.missing_fields.length ? 'NeedsInfo' : 'Pending';
   event.updated_at = previous?.updated_at || now;
 }
 

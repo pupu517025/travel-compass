@@ -51,14 +51,15 @@ const server = createServer(async (request, response) => {
       if(!update?.id||!update.fields||typeof update.fields!=='object'){sendJson(response,400,{error:'Invalid event update'});return;}
       const data=JSON.parse(await readFile(eventsPath,'utf8'));
       const event=data.events.find(item=>item.id===update.id);if(!event){sendJson(response,404,{error:'Activity not found'});return;}
-      const allowed=['title','start_date','end_date','activity_time','location_name','location_address','location_precision','detail_description','summary','kid_friendly_assessment','indoor_assessment','source_url'];
+      const allowed=['title','start_date','end_date','location_name','location_address','location_precision','detail_description','summary','kid_friendly_assessment','indoor_assessment','source_url'];
       for(const field of allowed)if(Object.hasOwn(update.fields,field))event[field]=update.fields[field];
+      event.activity_time=null;
       event.kid_friendly=event.kid_friendly_assessment==='yes';
+      if(!['indoor','mixed'].includes(event.indoor_assessment))event.indoor_assessment='outdoor';
       event.category=event.indoor_assessment==='indoor'?'室內':event.indoor_assessment==='outdoor'?'大自然':'市區';
       if(event.location_address)event.location_precision='address';
       const missing=[];
       if(!event.start_date||!event.end_date)missing.push('活動日期');
-      if(!event.activity_time)missing.push('活動時間');
       if((!event.location_name&&!event.location_address)||['unknown','county'].includes(event.location_precision))missing.push('活動地點');
       if(!event.detail_description||event.detail_description.length<35)missing.push('活動簡介');
       if(!['yes','no'].includes(event.kid_friendly_assessment))missing.push('親子友善判斷');

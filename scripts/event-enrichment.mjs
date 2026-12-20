@@ -81,7 +81,7 @@ export function assessIndoor(value) {
 // event formats when the official page omits an explicit family/venue label.
 export function assessUnpublishedActivity(event) {
   const evidence = plainText([
-    event?.title, event?.summary, event?.detail_description, event?.activity_time,
+    event?.title, event?.summary, event?.detail_description,
     event?.location_name, event?.location_address,
     ...(event?.source_refs || []).flatMap(ref => [ref?.detail_description, ref?.detail_summary, ref?.location_name, ref?.location_address])
   ].filter(Boolean).join(' ')).normalize('NFKC');
