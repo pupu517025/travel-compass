@@ -60,7 +60,8 @@
       updateStats();
       document.querySelector('#updated').textContent=`檢視時間：${new Date().toLocaleString('zh-TW',{hour12:false})}`;
       populateCities();
-      function missingFields(e){const m=[];if(!e.start_date||!e.end_date)m.push('活動日期');if((!e.location_name&&!e.location_address)||['unknown','county'].includes(e.location_precision))m.push('活動地點');if(!e.detail_description||String(e.detail_description).trim().length<35)m.push('活動簡介');if(!['yes','no'].includes(e.kid_friendly_assessment))m.push('親子友善判斷');if(!['indoor','outdoor','mixed'].includes(e.indoor_assessment))m.push('室內／戶外判斷');return m}
+      function hasDescription(e){return [e.detail_description,e.summary].some(value=>{const text=String(value||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();return text.length>=25&&!/^(?:活動內容請參考官方公告|相關細節可電洽|活動相關細節可電洽)/.test(text)})}
+      function missingFields(e){const m=[];if(!e.start_date||!e.end_date)m.push('活動日期');if((!e.location_name&&!e.location_address)||['unknown','county'].includes(e.location_precision))m.push('活動地點');if(!hasDescription(e))m.push('活動簡介');if(!['yes','no'].includes(e.kid_friendly_assessment))m.push('親子友善判斷');if(!['indoor','outdoor','mixed'].includes(e.indoor_assessment))m.push('室內／戶外判斷');return m}
       function render(){
         const term=search.value.trim().toLocaleLowerCase();
         const items=events.filter(e=>(status==='All'||e.status===status)&&(!city.value||e.city===city.value)&&(!term||`${e.title||''} ${e.summary||''} ${e.city||''} ${e.district||''}`.toLocaleLowerCase().includes(term)));

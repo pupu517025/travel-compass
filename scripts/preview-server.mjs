@@ -61,7 +61,8 @@ const server = createServer(async (request, response) => {
       const missing=[];
       if(!event.start_date||!event.end_date)missing.push('活動日期');
       if((!event.location_name&&!event.location_address)||['unknown','county'].includes(event.location_precision))missing.push('活動地點');
-      if(!event.detail_description||event.detail_description.length<35)missing.push('活動簡介');
+      const hasDescription=[event.detail_description,event.summary].some(value=>{const text=String(value||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();return text.length>=25&&!/^(?:活動內容請參考官方公告|相關細節可電洽|活動相關細節可電洽)/.test(text)});
+      if(!hasDescription)missing.push('活動簡介');
       if(!['yes','no'].includes(event.kid_friendly_assessment))missing.push('親子友善判斷');
       if(!['indoor','outdoor','mixed'].includes(event.indoor_assessment))missing.push('室內／戶外判斷');
       event.missing_fields=missing;event.status=missing.length?'NeedsInfo':'Pending';event.updated_at=new Date().toISOString();

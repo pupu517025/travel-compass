@@ -3,7 +3,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assessUnpublishedActivity } from './event-enrichment.mjs';
+import { assessUnpublishedActivity, cleanSummary } from './event-enrichment.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const EVENTS_PATH = resolve(ROOT, 'data/tourism-events.json');
@@ -32,6 +32,7 @@ const remoteById = new Map(remote.map(event => [event.id, event]));
 const catalog = JSON.parse(await readFile(EVENTS_PATH, 'utf8'));
 catalog.events = (catalog.events || []).filter(event => event?.end_date >= TODAY);
 const now = new Date().toISOString();
+let summaryFallbacks = 0;
 
 function stable(value) {
   if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
@@ -43,7 +44,8 @@ function missingFields(event) {
   const missing=[];
   if(!event.start_date||!event.end_date)missing.push('活動日期');
   if((!event.location_name&&!event.location_address)||event.location_precision==='unknown'||event.location_precision==='county')missing.push('活動地點');
-  if(!event.detail_description||event.detail_description.length<35)missing.push('活動簡介');
+  const usableDescription=[event.detail_description,event.summary].map(value=>cleanSummary(value,event.title,180)).find(value=>Array.from(value).length>=25);
+  if(!usableDescription)missing.push('活動簡介');
   if(!['yes','no'].includes(event.kid_friendly_assessment))missing.push('親子友善判斷');
   if(!['indoor','outdoor','mixed'].includes(event.indoor_assessment))missing.push('室內／戶外判斷');
   return missing;
@@ -69,6 +71,11 @@ for (const event of catalog.events || []) {
   } else {
     event.missing_fields=missingFields(event);
     if(['Pending','NeedsInfo'].includes(event.status))event.status=event.missing_fields.length?'NeedsInfo':'Pending';
+  }
+  const detailText=cleanSummary(event.detail_description,event.title,180);
+  if(Array.from(detailText).length<25){
+    const summaryText=cleanSummary(event.summary,event.title,180);
+    if(Array.from(summaryText).length>=25){event.detail_description=summaryText;summaryFallbacks++;}
   }
   const assessment = assessUnpublishedActivity(event);
   if (['Pending','NeedsInfo'].includes(event.status)) {
@@ -132,4 +139,4 @@ await writeFile(EVENTS_PATH, JSON.stringify(catalog, null, 2) + '\n', 'utf8');
 const approved = catalog.events.filter(event => event.status === 'Approved');
 await writeFile(PREVIEW_PATH, `window.LOCAL_APPROVED_EVENTS = ${JSON.stringify(approved)};\n`, 'utf8');
 await writeFile(ADMIN_PATH, `window.ADMIN_EVENTS = ${JSON.stringify(catalog.events)};\n`, 'utf8');
-console.log(`Synchronized ${rows.length} current events to Supabase (${changedRows.length} changed); assessed ${newlyAssessedKid} unpublished family labels and ${newlyAssessedVenue} indoor/outdoor labels; removed ${removedExpired} expired events (previously ${expiredBeforeSync}); ${approved.length} approved, ${catalog.events.filter(event=>event.status==='Pending').length} awaiting review, and ${catalog.events.filter(event=>event.status==='NeedsInfo').length} needing staff information.`);
+console.log(`Synchronized ${rows.length} current events to Supabase (${changedRows.length} changed); used ${summaryFallbacks} clean summaries as activity descriptions; assessed ${newlyAssessedKid} unpublished family labels and ${newlyAssessedVenue} indoor/outdoor labels; removed ${removedExpired} expired events (previously ${expiredBeforeSync}); ${approved.length} approved, ${catalog.events.filter(event=>event.status==='Pending').length} awaiting review, and ${catalog.events.filter(event=>event.status==='NeedsInfo').length} needing staff information.`);
