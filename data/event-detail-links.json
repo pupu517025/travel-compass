@@ -1,5 +1,58 @@
 [
   {
+    "title_pattern":"^2026.*阿里山林鐵賞櫻、賞楓",
+    "name":"林鐵及文資處｜楓度翩翩集合資訊",
+    "url":"https://afrch.forest.gov.tw/0000689",
+    "location_name":"阿里山車站（2 樓集合）",
+    "location_address":"嘉義縣阿里山鄉中正村阿里山1號",
+    "location_precision":"address",
+    "remaining_date":"2026-12-29",
+    "description":"今年賞櫻列車已結束。12 月 29 日是「楓度翩翩」最後一梯，須事先訂票，在森林遊樂區內的阿里山車站二樓集合。搭乘蒸汽火車與檜木車廂前往祝山、二萬平，途中安排步行導覽。請先確認票況與入園方式。"
+  },
+  {
+    "title_pattern":"^2027.*阿里山林鐵賞櫻、賞楓",
+    "name":"觀光署｜林鐵主題列車活動區域",
+    "url":"https://www.tad.gov.tw/m1.aspx?lid=082081&sNo=0001019",
+    "location_name":"阿里山國家森林遊樂區",
+    "location_precision":"place",
+    "unconfirmed_dates":true,
+    "description":"林鐵自 2019 年起推出春季賞櫻與冬季賞楓主題列車，沿阿里山支線欣賞山林景色。觀光署列出的月份為 3 月與 12 月，園區是活動範圍，實際開車日期、報到站與訂票方式仍待林鐵公告。"
+  },
+  {
+    "title_pattern":"^2026.*礁溪溫泉燈花季",
+    "url":"https://loveweekend.tw/taiwan-travel/yilan-jiaoxi-hot-spring-light-festival/",
+    "name":"愛週末｜湯圍溝燈區實景",
+    "location_name":"湯圍溝溫泉公園",
+    "location_precision":"place",
+    "description":"沿著湯圍溝溫泉公園的木棧道散步，看燈串映在溪面上，再走進礁溪溫泉街找不同的燈景。展區分散在溫泉區，導航以湯圍溝溫泉公園為賞燈起點。"
+  },
+  {
+    "title_pattern":"^2027.*澎湖國際海上花火節",
+    "url":"https://www.tad.gov.tw/m1.aspx?lid=081967&sNo=0001019",
+    "name":"觀光署｜澎湖花火節",
+    "location_name":"觀音亭親水遊憩區",
+    "location_precision":"place",
+    "unconfirmed_dates":true
+  },
+  {
+    "title_pattern":"^2027.*基隆海洋老鷹嘉年華",
+    "url":"https://www.tad.gov.tw/m1.aspx?lid=082118&sNo=0001019",
+    "name":"觀光署｜基隆海洋老鷹嘉年華",
+    "location_name":"基隆國門廣場",
+    "location_precision":"place",
+    "unconfirmed_dates":true,
+    "description":"基隆以港口與海洋文化為主題，邀請學校、社區及表演團隊沿港踩街。隊伍經過海洋廣場、廟口及東岸商場等市區地標後返回國門廣場，適合沿途欣賞遊行。"
+  },
+  {
+    "title_pattern":"^2027.*武陵農場櫻花季",
+    "url":"https://www.tad.gov.tw/m1.aspx?lid=082072&sNo=0001019",
+    "name":"觀光署｜武陵農場櫻花季",
+    "location_name":"武陵農場",
+    "location_precision":"place",
+    "unconfirmed_dates":true,
+    "description":"武陵農場自 1993 年開始栽植櫻花，冬末至初春，粉白花朵沿山谷與園區道路綻放。實際花況受天氣影響，花季交通管制及入園方式請以農場公告為準。"
+  },
+  {
     "title_pattern": "2027.*璀璨蘭城.*宜蘭市跨年晚會",
     "url": "https://travel.yilan.gov.tw/zh-tw/event/385/",
     "name": "宜蘭勁好玩｜宜蘭市跨年晚會",

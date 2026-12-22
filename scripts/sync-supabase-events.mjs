@@ -175,6 +175,21 @@ const moved=catalog.events.filter(e=>e.status==='Pending'&&remoteById.get(e.id)?
 const reportFile=resolve(ROOT,'data/county-source-status.json');
 const stats=JSON.parse(await readFile(reportFile,'utf8'));
 stats.returned_to_review=moved.length;
+const venueUpdates=catalog.events.filter(e=>{
+  const old=remoteById.get(e.id);
+  return old?.status==='NeedsInfo'&&!Review.destination(old)&&Review.destination(e);
+});
+stats.venues_completed=venueUpdates.length;
+stats.venues_ready=venueUpdates.filter(e=>e.status==='Pending').length;
+if(process.env.GITHUB_OUTPUT){
+  const response=await fetch(endpoint+'?id=in.(Event_A15010000H_081887,Event_A15010000H_082081)&select=*',{headers,signal:AbortSignal.timeout(30000)});
+  if(response.ok){
+    const trains=await response.json();
+    if(trains.length===2&&trains.every(e=>Review.destination(e))&&trains.some(e=>e.status==='Pending'&&e.start_date==='2026-12-29'&&e.end_date===e.start_date)&&trains.some(e=>e.status==='NeedsInfo'&&Review.record(e).datesPending)){
+      await writeFile(process.env.GITHUB_OUTPUT,'train_review=true\n',{flag:'a'});
+    }
+  }
+}
 stats.family_only_completed=moved.filter(e=>remoteById.get(e.id).missing_fields?.length===1&&remoteById.get(e.id).missing_fields[0]==='親子友善判斷').length;
 await writeFile(reportFile,JSON.stringify(stats,null,2)+'\n');
 if(moved.length){

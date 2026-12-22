@@ -14,7 +14,7 @@ function setRecord(e,review){
 }
 function destination(e){
   const place=(e.location_precision==='address'?e.location_address:e.location_precision==='place'?e.location_name:'')?.trim();
-  if(place && place.length>=3 && !/待定|待確認|尚未|全境|各地|多處|周邊|沿線|及周遭|、|；|，|https?:|活動時間|主辦單位|粉絲團|交通資訊|歡迎|查詢|公路里程|路.{0,5}至|K[-~]|境內|鎮公所$|遊樂區內$/.test(place) && !/[縣市鄉鎮區村里]$/.test(place) && place.length<=65)
+  if(place && place.length>=3 && !/待定|待確認|尚未|全境|各地|多處|周邊|沿線|及周遭|、|；|，|https?:|活動時間|主辦單位|粉絲團|交通資訊|歡迎|查詢|公路里程|路.{0,5}至|K[-~]|境內|鎮公所$|遊樂區內$/.test(place) && (!/[縣市鄉鎮區村里]$/.test(place)||/(森林遊樂區|親水遊憩區|風景特定區)$/.test(place)) && place.length<=65)
     return place.includes(e.city)?place:[e.city,e.district,place].filter(Boolean).join(' ');
   if(e.location_precision==='event'&&e.lat>21&&e.lat<27&&e.lng>118&&e.lng<123)return e.lat+','+e.lng;
   return '';
@@ -35,6 +35,7 @@ function usable(text){
 function missing(e){
   const m=[];
   if(!e.start_date||!e.end_date||e.end_date<e.start_date)m.push('活動日期');
+  else if(record(e).datesPending)m.push('官方場次日期');
   if(!destination(e))m.push('可導航場址');
   if(![e.detail_description,e.summary].some(usable))m.push('活動簡介');
   if(!/^https?:\/\/[^\s/]+/i.test(e.source_url||''))m.push('來源網址');

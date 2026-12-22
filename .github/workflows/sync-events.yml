@@ -53,6 +53,9 @@ jobs:
       - name: Confirm Yilan New Year event returned to review
         if: steps.sync.outputs.yilan_ready == 'true'
         run: echo "宜蘭市跨年晚會已送審"
+      - name: Alishan station and seasonal dates confirmed in review queue
+        if: steps.sync.outputs.train_review == 'true'
+        run: echo "已核對林鐵場址與場次狀態"
       - name: Save refreshed event data
         run: |
           git config user.name "github-actions[bot]"
