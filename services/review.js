@@ -53,7 +53,7 @@ function usable(text){
 function missing(e){
   const m=[];
   if(!e.start_date||!e.end_date||e.end_date<e.start_date)m.push('活動日期');
-  else if(record(e).datesPending)m.push('官方場次日期');
+  else if(record(e).datesPending)m.push('活動日期待確認');
   if(!destination(e))m.push('可導航場址');
   if(![e.detail_description,e.summary].some(usable))m.push('活動簡介');
   if(!/^https?:\/\/[^\s/]+/i.test(e.source_url||''))m.push('來源網址');
