@@ -236,7 +236,7 @@ async function enrich(event) {
   const urls=[event.source_url,...(event.source_refs||[]).map(ref=>ref?.url),...extraUrls].filter((url,index,all)=>/^https?:\/\//i.test(url||'')&&!url.includes("duckduckgo.com/")&&all.indexOf(url)===index);
   const existing=event.source_refs||[];
   const researched=existing.find(ref=>ref?.detail_research_version===RESEARCH_VERSION&&ref?.detail_researched_at);
-  const researchIsFresh=!retry&&researched&&Date.now()-Date.parse(researched.detail_researched_at)<14*86400000;
+  const researchIsFresh=!event.publishedAudit&&!retry&&researched&&Date.now()-Date.parse(researched.detail_researched_at)<14*86400000;
   const pages=[];
   if(!researchIsFresh){
     for(const url of urls.slice(0,2)) { const page=await fetchPage(url); if(page) pages.push({page,url}); }
@@ -273,7 +273,7 @@ async function enrich(event) {
   const currentDescription=cleanSummary(event.detail_description,event.title,180);
   const currentSummary=cleanSummary(event.summary,event.title,180);
   const hasNavigablePlace=Boolean(event.location_url||event.location_precision==='address'&&event.location_address||event.location_precision==='place'&&event.location_name||event.location_precision==='event'&&event.lat&&event.lng||refs.some(ref=>ref?.location_url||ref?.location_address||ref?.location_name));
-  const needsWebSearch=retry||(!sourceDescriptionExists&&(!currentDescription||currentDescription===currentSummary))||!hasNavigablePlace;
+  const needsWebSearch=retry||event.publishedAudit&&Review.missing(event).length||(!sourceDescriptionExists&&(!currentDescription||currentDescription===currentSummary))||!hasNavigablePlace;
   if(needsWebSearch&&(!retry||Review.missing(event).length||meta.returned)){
     webSearchAttempts++;
     attempted=true;
@@ -287,9 +287,9 @@ async function enrich(event) {
     }
   }
   if(changed) event.source_refs=refs;
-  if(retry&&attempted)Review.progress(event,TODAY);
+  if((retry||event.publishedAudit)&&attempted)Review.progress(event,TODAY);
   const researchedRefs=refs.filter(ref=>ref?.detail_description||ref?.location_name||ref?.location_address||ref?.transport_info);
-  const detailed=researchedRefs.map(ref=>ref.detail_description).filter(Boolean).sort((a,b)=>b.length-a.length)[0]||'';
+  const detailed=researchedRefs.map(ref=>ref.detail_description).filter(Review.usable).sort((a,b)=>b.length-a.length)[0]|| (Review.usable(event.summary)?event.summary:'');
   if(detailed&&Review.missing(before).includes('活動簡介'))event.detail_description=detailed;
 
 
@@ -322,6 +322,7 @@ async function enrich(event) {
   const missing=Review.missing(event);
   if(meta.returned&&!missing.length)missing.push('退回後請人工確認');
   event.missing_fields=missing;
+  if(event.publishedAudit&&event.status==='Approved'&&!missing.length)Review.setRecord(event,{edited:meta.edited||[]});
   if(retry){
     event.status=missing.length?'NeedsInfo':'Pending';
     if(!missing.length)Review.setRecord(event,{edited:meta.edited||[]});

@@ -75,10 +75,43 @@ for(const old of remote.filter(e=>e.status==='Rejected'&&e.end_date>=TODAY)){
   for(const e of known.values())if(e.city===old.city&&e.start_date<=old.end_date&&e.end_date>=old.start_date&&e.title.replace(/\s/g,'')===old.title.replace(/\s/g,''))known.delete(e.id);
 }
 catalog.events=[...known.values()].map(e=>structuredClone(e));
+const batch=JSON.parse(await readFile(resolve(ROOT,'scripts/published-review.json'),'utf8'));
+const audit=new Set(batch.filter(id=>{
+  const old=remoteById.get(id);
+  return TODAY==='2026-12-23'&&old?.status==='Approved'&&!Review.record(old).publishedReview;
+}));
+const corrections={
+  county_254bb912ac4fe2ec07:['竹南運動公園','苗栗縣竹南鎮竹南運動公園','https://www.miaoli.gov.tw/News_Content2.aspx?n=285&s=1017849','苗栗耶誕城串聯竹南運動公園與苗北藝文中心，沿途能欣賞冬季燈飾。部分週末另有在地美食、文創市集與親子手作，導航以竹南運動公園為起點。'],
+  Event_376430000A_006686:['大溪觀光借問站（達文西瓜藝文館）','桃園市大溪區和平路29號','https://daxi-tofu-festival-2026.web.app/passport.html','大溪豆干旅遊節串聯老街豆干店、木藝職人與地方選物。導航指向護照服務據點大溪觀光借問站，活動分散於多家店舖。線上抽獎已於 12 月 15 日截止，護照與贈品供應依現場公告。'],
+  Event_A15010000H_081713:['新北市市民廣場','新北市板橋區中山路一段161號','https://newtaipei.travel/zh-tw/calendar/detail/4068','新北歡樂耶誕城以旅行為主題，從市民廣場的熱氣球燈飾走到站前廣場的海洋世界，還能沿途探索萬坪公園與南廣場。導航指向市民廣場，市集與演唱會另有指定日期。'],
+  Event_395000000A_007632:['河樂廣場','台南市中西區河樂廣場','https://www.twtainan.net/zh-tw/event/activitydetail/7632/','台南聖誕燈節在中西區運河河樂展區及新營文化中心、綠川廊帶等地布置燈飾。導航以河樂廣場為起點，可沿運河散步賞燈。點燈晚會和園遊市集僅限指定日期。']
+};
+for(const e of catalog.events){
+  if(!audit.has(e.id))continue;
+  e.publishedAudit=true;
+  if(e.id==='Event_382000000A_004068'&&known.has('Event_A15010000H_081713')){
+    e.status='Rejected';
+    Review.setRecord(e,{...Review.record(e),publishedReview:TODAY,duplicateOf:'Event_A15010000H_081713'});
+    continue;
+  }
+  const fix=corrections[e.id];
+  if(fix){
+    const [location_name,location_address,url,detail_description]=fix;
+    const edited=Review.record(e).edited||[];
+    for(const [field,value] of Object.entries({location_name,location_address,location_precision:'address',detail_description}))
+      if(!edited.includes(field))e[field]=value;
+    if(!e.source_refs.some(r=>r.url===url))e.source_refs.push({url,name:'官方場址與活動說明'});
+  }
+}
 await writeFile(EVENTS_PATH,JSON.stringify(catalog));
 await import('./enrich-event-details.mjs');
 catalog.events=JSON.parse(await readFile(EVENTS_PATH,'utf8')).events.filter(e=>e.end_date>=TODAY);
 for(const event of catalog.events){
+  if(event.publishedAudit){
+    delete event.publishedAudit;
+    if(event.status==='Approved'&&Review.missing(event).length)event.status='NeedsInfo';
+    Review.setRecord(event,{...Review.record(event),publishedReview:TODAY});
+  }
   event.activity_time=null;
   event.updated_at=remoteById.get(event.id)?.updated_at||now;
 }
@@ -129,6 +162,17 @@ await Promise.all(Array.from({length:5},async()=>{
   }
 }));
 const expiredBeforeSync = remote.filter(event => event.end_date < TODAY).length;
+if(audit.size){
+  const reportPath=resolve(ROOT,'data/county-source-status.json');
+  const report=JSON.parse(await readFile(reportPath,'utf8'));
+  const counts={date:TODAY,total:audit.size,Approved:0,Rejected:0,NeedsInfo:0,Pending:0,skipped:0};
+  for(const id of audit){
+    const row=catalog.events.find(e=>e.id===id);
+    counts[row?.status||'skipped']++;
+  }
+  report.publishedReview=counts;
+  await writeFile(reportPath,JSON.stringify(report,null,2)+'\n');
+}
 const expiredUrl = new URL(`${baseUrl}/rest/v1/events`);
 expiredUrl.searchParams.set('end_date', `lt.${TODAY}`);
 const expiredResult = await fetch(expiredUrl, {
