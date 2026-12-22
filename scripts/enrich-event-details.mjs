@@ -3,7 +3,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { plainText, cleanSummary, assessKidFriendly, assessIndoor, isSignatureActivity } from './event-enrichment.mjs';
+import { plainText, cleanSummary, assessKidFriendly, assessIndoor, assessUnpublishedActivity, isSignatureActivity } from './event-enrichment.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const EVENTS_PATH = resolve(ROOT, 'data/tourism-events.json');
@@ -185,13 +185,15 @@ async function searchWeb(query) {
   }catch{return [];}
 }
 async function searchEventDescription(event,refs) {
-  const searchIsFresh=refs.some(ref=>ref?.web_search_source_hash===event.source_hash&&Date.now()-Date.parse(ref.web_search_attempted_at||'')<14*86400000);
-  if(searchIsFresh)return null;
-  const queries=[`"${event.title}" ${event.city||''} 歷史 由來 活動介紹`,`${event.title} ${event.city||''} 活動特色 主辦單位 地點 地址`];
+
+  const needs=Review.missing(event);
+  const focus=needs.map(x=>({'可導航場址':'主會場 地址','親子友善判斷':'親子 年齡限制','活動簡介':'由來 特色 介紹','來源網址':'官網'}[x]||x)).join(' ');
+  const base=event.title+' '+event.city;
+  const queries=[base+' '+(focus||'歷史 由來'),base+' 活動介紹 地點 '+['主辦單位','旅遊','新聞','觀光局','文化局','官網','地方特色'][new Date(TODAY).getUTCDay()]];
   let candidates=[];
   for(const query of queries){
     const results=await searchWeb(query);
-    candidates=results.map(result=>({...result,relevance:resultRelevance(event,result)})).filter(result=>result.relevance>=.38);
+    candidates=results.map(result=>({...result,relevance:resultRelevance(event,result)})).filter(result=>result.relevance>=.8);
     if(candidates.length)break;
   }
   const originalHost=(()=>{try{return new URL(event.source_url).hostname}catch{return ''}})();
@@ -203,7 +205,9 @@ async function searchEventDescription(event,refs) {
     const pageSummary=cleanSummary(pageDescription,event.title,180);
     const snippetSummary=cleanSummary(candidate.snippet,event.title,180);
     const description=Array.from(pageSummary).length>=25?pageDescription:Array.from(snippetSummary).length>=25?snippetSummary:'';
-    const place=page?structuredPlace(page.html):null;
+    const matches=page&&normalizedMatchText(clean(page.html)).includes(normalizedMatchText(event.title));
+    if(!matches) continue;
+    const place=officialScore(page.url)&&clean(page.html).includes(event.start_date.slice(0,4))?structuredPlace(page.html):null;
     if(!description&&!place?.name&&!place?.address)continue;
     const finalUrl=page?.url||candidate.url;
     const finalName=page?meta(page.html,'og:site_name')||candidate.title:candidate.title||'網路搜尋結果';
@@ -222,12 +226,17 @@ function pageRef(page,event,curated) {
   return {name:meta(page.html,'og:site_name')||curated?.name||event.source_name||'活動資訊來源',url:page.url,detail_description:resolvedDescription,detail_summary:resolvedDescription?cleanSummary(resolvedDescription,event.title,180):'',transport_info:resolvedTransport,transport_url:resolvedTransport?(curated?.transport_url||page.url):'',location_name:curated?.location_name||place.name||'',location_address:place.address||'',location_precision:curated?.location_precision||'',lat:Number.isFinite(place.lat)&&place.lat?place.lat:null,lng:Number.isFinite(place.lng)&&place.lng?place.lng:null,indoor_assessment:curated?.indoor_assessment||''};
 }
 async function enrich(event) {
+  const meta=Review.record(event);
+  const retry=['NeedsInfo','Pending'].includes(event.status);
+  if(retry&&meta.last===TODAY&&Review.missing(event).length){event.status='NeedsInfo';return false;}
+  if(retry&&!meta.returned&&!Review.missing(event).length&&event.source_refs?.some(r=>r.detail_researched_at)){event.status='Pending';event.missing_fields=[];Review.setRecord(event,{edited:meta.edited||[]});return false;}
+  const before=structuredClone(event);
   const eventLinks=curatedLinks.filter(link=>link?.title_pattern&&new RegExp(link.title_pattern,'i').test(event.title||''));
   const extraUrls=eventLinks.flatMap(link=>[link.url,link.transport_url].filter(Boolean));
-  const urls=[event.source_url,...(event.source_refs||[]).map(ref=>ref?.url),...extraUrls].filter((url,index,all)=>/^https?:\/\//i.test(url||'')&&all.indexOf(url)===index);
+  const urls=[event.source_url,...(event.source_refs||[]).map(ref=>ref?.url),...extraUrls].filter((url,index,all)=>/^https?:\/\//i.test(url||'')&&!url.includes("duckduckgo.com/")&&all.indexOf(url)===index);
   const existing=event.source_refs||[];
   const researched=existing.find(ref=>ref?.detail_research_version===RESEARCH_VERSION&&ref?.detail_researched_at);
-  const researchIsFresh=researched&&Date.now()-Date.parse(researched.detail_researched_at)<14*86400000;
+  const researchIsFresh=!retry&&researched&&Date.now()-Date.parse(researched.detail_researched_at)<14*86400000;
   const pages=[];
   if(!researchIsFresh){
     for(const url of urls.slice(0,2)) { const page=await fetchPage(url); if(page) pages.push({page,url}); }
@@ -259,34 +268,42 @@ async function enrich(event) {
       changed=true;
     }
   }
+  let attempted=false;
   const sourceDescriptionExists=refs.some(ref=>Array.from(cleanSummary(ref?.detail_description,event.title,180)).length>=25);
   const currentDescription=cleanSummary(event.detail_description,event.title,180);
   const currentSummary=cleanSummary(event.summary,event.title,180);
   const hasNavigablePlace=Boolean(event.location_url||event.location_precision==='address'&&event.location_address||event.location_precision==='place'&&event.location_name||event.location_precision==='event'&&event.lat&&event.lng||refs.some(ref=>ref?.location_url||ref?.location_address||ref?.location_name));
-  const needsWebSearch=(!sourceDescriptionExists&&(!currentDescription||currentDescription===currentSummary))||!hasNavigablePlace;
-  if(needsWebSearch){
+  const needsWebSearch=retry||(!sourceDescriptionExists&&(!currentDescription||currentDescription===currentSummary))||!hasNavigablePlace;
+  if(needsWebSearch&&(!retry||Review.missing(event).length||meta.returned)){
     webSearchAttempts++;
+    attempted=true;
     const result=await searchEventDescription(event,refs);
-    if(result){
+    if(result&&result.name!=='網路搜尋紀錄'){
       const index=refs.findIndex(ref=>ref?.url===result.url);
       if(index>=0)refs[index]={...refs[index],...result};else refs.push(result);
       changed=true;
       if(result.detail_description)webSearchFound++;
+      if(!event.source_url)event.source_url=result.url;
     }
   }
   if(changed) event.source_refs=refs;
+  if(retry&&attempted)Review.progress(event,TODAY);
   const researchedRefs=refs.filter(ref=>ref?.detail_description||ref?.location_name||ref?.location_address||ref?.transport_info);
   const detailed=researchedRefs.map(ref=>ref.detail_description).filter(Boolean).sort((a,b)=>b.length-a.length)[0]||'';
-  if(detailed)event.detail_description=detailed;
+  if(detailed&&Review.missing(before).includes('活動簡介'))event.detail_description=detailed;
 
 
-  const curatedLocation=researchedRefs.find(ref=>ref.location_name||ref.location_address)||refs.find(ref=>ref?.location_name||ref?.location_address);
-  if(curatedLocation){
+  const curatedLocation=researchedRefs.find(ref=>Review.destination({...ref,city:event.city,location_precision:ref.location_precision||(ref.location_address?'address':'place')}));
+  if(curatedLocation&&!Review.destination(before)){
     event.location_name=curatedLocation.location_name||event.location_name||'';
     event.location_address=curatedLocation.location_address||event.location_address||'';
     if(curatedLocation.lat&&curatedLocation.lng){event.lat=curatedLocation.lat;event.lng=curatedLocation.lng;event.location_precision='event';}
     else if(curatedLocation.location_address){event.location_precision='address';}
     else if(curatedLocation.location_name){event.location_precision=curatedLocation.location_precision|| (event.location_precision==='event'?'event':'place');}
+  }
+  for(const ref of researchedRefs){
+    const line=String(ref.detail_description||'').split(/(?<=[。！？])/).find(t=>/起源於|源自|始於|相傳|創辦於|歷經.{0,5}年|傳承.{0,5}年/.test(t)&&t.length>=15&&t.length<=120);
+    if(line)ref.history_text=line.trim();
   }
   const evidence=[event.title,event.summary,event.detail_description,...researchedRefs.map(ref=>ref.detail_description)].filter(Boolean).join(' ');
   const family=assessKidFriendly(evidence);
@@ -294,14 +311,21 @@ async function enrich(event) {
   const indoor=researchedRefs.map(ref=>ref.indoor_assessment).find(value=>['indoor','outdoor','mixed'].includes(value))||assessIndoor(evidence);
   event.indoor_assessment=indoor!=='unknown'?indoor:'outdoor';
   if(indoor!=='unknown')event.category=indoor==='indoor'?'室內':indoor==='outdoor'?'大自然':'市區';
-  const missing=[];
-  if(!event.start_date||!event.end_date)missing.push('活動日期');
-  if(!event.location_name&&!event.location_address||event.location_precision==='unknown'||event.location_precision==='county')missing.push('活動地點');
-  if(!event.detail_description||event.detail_description.length<35)missing.push('活動簡介');
-  if(!['yes','no'].includes(event.kid_friendly_assessment))missing.push('親子友善判斷');
-  if(!['indoor','outdoor','mixed'].includes(event.indoor_assessment))missing.push('室內／戶外判斷');
+
+  const assessment=assessUnpublishedActivity(event);
+  if(!['yes','no'].includes(event.kid_friendly_assessment))event.kid_friendly_assessment=assessment.kid_friendly_assessment;
+  for(const key of ['kid_friendly_assessment','indoor_assessment','category']){
+    if(before[key]&&before[key]!=='unknown'&&(key!=='category'||before.indoor_assessment!=='unknown'))event[key]=before[key];
+  }
+  for(const key of meta.edited||[])event[key]=before[key];
+  event.kid_friendly=event.kid_friendly_assessment==='yes';
+  const missing=Review.missing(event);
+  if(meta.returned&&!missing.length)missing.push('退回後請人工確認');
   event.missing_fields=missing;
-  if(['Pending','NeedsInfo'].includes(event.status))event.status=missing.length?'NeedsInfo':'Pending';
+  if(retry){
+    event.status=missing.length?'NeedsInfo':'Pending';
+    if(!missing.length)Review.setRecord(event,{edited:meta.edited||[]});
+  }
   return changed;
 }
 async function pool(items,limit,fn) {

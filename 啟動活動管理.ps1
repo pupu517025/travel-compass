@@ -84,10 +84,10 @@ try {
             if ($pathname -eq '/api/events' -and $method -eq 'GET') {
                 $bytes = [System.IO.File]::ReadAllBytes($eventsPath)
                 Send-Response $stream 200 'application/json; charset=utf-8' $bytes
-            } elseif ($pathname -eq '/api/events/status' -and $method -eq 'POST') {
+            } elseif ($pathname -in @('/api/events/status','/api/events/update') -and $method -eq 'POST') {
                 $contentLength = 0
                 if ($headers.ContainsKey('content-length')) { $contentLength = [int]$headers['content-length'] }
-                if ($contentLength -gt 16384) { Send-Json $stream 413 @{ error = 'Request too large' } }
+                if ($contentLength -gt 524288) { Send-Json $stream 413 @{ error = 'Request too large' } }
                 else {
                     $bodyBytes = New-Object byte[] $contentLength
                     $read = 0
@@ -95,13 +95,21 @@ try {
                         $read += $stream.Read($bodyBytes, $read, $contentLength - $read)
                     }
                     $update = [System.Text.Encoding]::UTF8.GetString($bodyBytes) | ConvertFrom-Json
-                    if (-not $update.id -or $update.status -notin @('Approved', 'Pending', 'Rejected')) { Send-Json $stream 400 @{ error = 'Invalid activity status update' } }
+                    $requested = if ($pathname -eq '/api/events/update') { $update.fields.status } else { $update.status }
+                    if (-not $update.id -or $requested -notin @('Approved','Pending','Rejected','NeedsInfo')) { Send-Json $stream 400 @{ error = 'Invalid activity status update' } }
                     else {
                         $data = [System.IO.File]::ReadAllText($eventsPath, $utf8) | ConvertFrom-Json
                         $event = $data.events | Where-Object { $_.id -eq $update.id } | Select-Object -First 1
                         if (-not $event) { Send-Json $stream 404 @{ error = 'Activity not found' } }
                         else {
-                            $event.status = $update.status
+                            $event.status = $requested
+                            if ($pathname -eq '/api/events/update') {
+                                foreach ($field in $update.fields.PSObject.Properties) {
+                                    if ($field.Name -in @('source_refs','missing_fields','location_name','location_address','location_precision','source_url','start_date','end_date','kid_friendly','kid_friendly_assessment','indoor_assessment','category','detail_description')) {
+                                        $event | Add-Member -NotePropertyName $field.Name -NotePropertyValue $field.Value -Force
+                                    }
+                                }
+                            }
                             $event | Add-Member -NotePropertyName moderated_at -NotePropertyValue ([DateTime]::UtcNow.ToString('o')) -Force
                             $data | Add-Member -NotePropertyName updated_at -NotePropertyValue ([DateTime]::UtcNow.ToString('o')) -Force
                             $allEvents = @($data.events)

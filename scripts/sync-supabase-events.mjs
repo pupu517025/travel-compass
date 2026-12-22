@@ -3,7 +3,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assessUnpublishedActivity, cleanSummary } from './event-enrichment.mjs';
+import { isSignatureActivity } from './event-enrichment.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const EVENTS_PATH = resolve(ROOT, 'data/tourism-events.json');
@@ -22,7 +22,7 @@ const headers = { apikey:key, 'content-type':'application/json' };
 const columns = ['id','source_id','source_hash','status','title','city','district','start_date','end_date','kid_friendly','kid_friendly_assessment','indoor_assessment','category','summary','detail_description','activity_time','location_name','location_address','missing_fields','lat','lng','source_url','source_name','source_refs','location_precision','moderated_at','updated_at'];
 const remote = [];
 for (let offset = 0; ; offset += 1000) {
-  const response = await fetch(`${baseUrl}/rest/v1/events?select=${columns.join(',')}&limit=1000&offset=${offset}`, { headers, signal:AbortSignal.timeout(30000) });
+  const response = await fetch(`${baseUrl}/rest/v1/events?select=${columns.join(',')}&order=id&limit=1000&offset=${offset}`, { headers, signal:AbortSignal.timeout(30000) });
   if (!response.ok) throw new Error(`Could not read existing cloud statuses: HTTP ${response.status} ${await response.text()}`);
   const page = await response.json();
   remote.push(...page);
@@ -32,7 +32,7 @@ const remoteById = new Map(remote.map(event => [event.id, event]));
 const catalog = JSON.parse(await readFile(EVENTS_PATH, 'utf8'));
 catalog.events = (catalog.events || []).filter(event => event?.end_date >= TODAY);
 const now = new Date().toISOString();
-let summaryFallbacks = 0;
+
 
 function stable(value) {
   if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
@@ -40,56 +40,47 @@ function stable(value) {
   return JSON.stringify(value);
 }
 
-function missingFields(event) {
-  const missing=[];
-  if(!event.start_date||!event.end_date)missing.push('活動日期');
-  if((!event.location_name&&!event.location_address)||event.location_precision==='unknown'||event.location_precision==='county')missing.push('活動地點');
-  const usableDescription=[event.detail_description,event.summary].map(value=>cleanSummary(value,event.title,180)).find(value=>Array.from(value).length>=25);
-  if(!usableDescription)missing.push('活動簡介');
-  if(!['yes','no'].includes(event.kid_friendly_assessment))missing.push('親子友善判斷');
-  if(!['indoor','outdoor','mixed'].includes(event.indoor_assessment))missing.push('室內／戶外判斷');
-  return missing;
-}
-function mergeRefs(local=[],remote=[]) {
-  const refs=new Map();
-  for(const ref of [...remote,...local])if(ref?.url)refs.set(ref.url,{...(refs.get(ref.url)||{}),...ref});
-  return [...refs.values()];
-}
 
-for (const event of catalog.events || []) {
-  const previous = remoteById.get(event.id);
-  if (previous && previous.source_hash === event.source_hash) {
-    for(const field of ['kid_friendly','kid_friendly_assessment','indoor_assessment','summary','detail_description','location_name','location_address','missing_fields','lat','lng','location_precision']) {
-      if(previous[field]!==null&&previous[field]!==undefined)event[field]=previous[field];
-    }
-    event.source_refs=mergeRefs(event.source_refs,previous.source_refs);
-    event.source_refs=event.source_refs.map(ref=>{const {activity_time,...rest}=ref||{};return rest;});
-    const missing=missingFields(event);
-    event.missing_fields=missing;
-    event.status=['Approved','Rejected'].includes(previous.status)?previous.status:(missing.length?'NeedsInfo':'Pending');
-    if (previous.moderated_at) event.moderated_at = previous.moderated_at;
-  } else {
-    event.missing_fields=missingFields(event);
-    if(['Pending','NeedsInfo'].includes(event.status))event.status=event.missing_fields.length?'NeedsInfo':'Pending';
+const known=new Map(catalog.events.filter(isSignatureActivity).map(e=>[e.id,e]));
+for(const old of remote){
+  if(old.end_date<TODAY)continue;
+  const fresh=known.get(old.id);
+  if(old.status==='Rejected'||!isSignatureActivity(old)){
+    known.delete(old.id);
+    continue;
   }
-  const detailText=cleanSummary(event.detail_description,event.title,180);
-  if(Array.from(detailText).length<25){
-    const summaryText=cleanSummary(event.summary,event.title,180);
-    if(Array.from(summaryText).length>=25){event.detail_description=summaryText;summaryFallbacks++;}
+  if(!fresh||fresh.source_hash===old.source_hash){
+    known.set(old.id,old);
+    continue;
   }
-  const assessment = assessUnpublishedActivity(event);
-  if (['Pending','NeedsInfo'].includes(event.status)) {
-    if (assessment.kid_friendly_assessment !== 'unknown') event.kid_friendly_assessment = assessment.kid_friendly_assessment;
-    event.kid_friendly = event.kid_friendly_assessment === 'yes';
+  const refs=new Map();
+  for(const ref of [...old.source_refs,...fresh.source_refs]){
+    if(ref.url)refs.set(ref.url,{...refs.get(ref.url),...ref});
   }
-  if (!['indoor','outdoor','mixed'].includes(event.indoor_assessment)) {
-    event.indoor_assessment = ['indoor','outdoor','mixed'].includes(assessment.indoor_assessment) ? assessment.indoor_assessment : 'outdoor';
+  fresh.source_refs=[...refs.values()];
+  const meta=Review.record(old);
+  for(const field of meta.edited||[])if(columns.includes(field))fresh[field]=old[field];
+  Review.setRecord(fresh,meta);
+  if(!fresh.source_url)fresh.source_url=old.source_url;
+  const sameDates=fresh.start_date===old.start_date&&fresh.end_date===old.end_date;
+  if(sameDates){
+    if(!Review.missing(old).includes('活動簡介'))fresh.detail_description=old.detail_description||old.summary;
+    if(Review.destination(old))for(const key of ['location_precision','location_name','location_address','lat','lng'])fresh[key]=old[key];
+    for(const key of ['kid_friendly_assessment','indoor_assessment','category','kid_friendly'])fresh[key]=old[key];
   }
-  event.activity_time = null;
-  event.source_refs=(event.source_refs||[]).map(ref=>{const {activity_time,...rest}=ref||{};return rest;});
-  event.missing_fields = missingFields(event);
-  if (['Pending','NeedsInfo'].includes(event.status)) event.status = event.missing_fields.length ? 'NeedsInfo' : 'Pending';
-  event.updated_at = previous?.updated_at || now;
+  fresh.status=sameDates?old.status:'NeedsInfo';
+  fresh.moderated_at=old.moderated_at;
+}
+for(const old of remote.filter(e=>e.status==='Rejected'&&e.end_date>=TODAY)){
+  for(const e of known.values())if(e.city===old.city&&e.start_date<=old.end_date&&e.end_date>=old.start_date&&e.title.replace(/\s/g,'')===old.title.replace(/\s/g,''))known.delete(e.id);
+}
+catalog.events=[...known.values()].map(e=>structuredClone(e));
+await writeFile(EVENTS_PATH,JSON.stringify(catalog));
+await import('./enrich-event-details.mjs');
+catalog.events=JSON.parse(await readFile(EVENTS_PATH,'utf8')).events.filter(e=>e.end_date>=TODAY);
+for(const event of catalog.events){
+  event.activity_time=null;
+  event.updated_at=remoteById.get(event.id)?.updated_at||now;
 }
 
 const rows = (catalog.events || []).map(event => {
@@ -117,13 +108,26 @@ for (const row of rows) {
     changedRows.push(row);
   }
 }
-for (let offset = 0; offset < changedRows.length; offset += 250) {
-  const batch = changedRows.slice(offset, offset + 250);
-  const url = `${baseUrl}/rest/v1/events?on_conflict=id`;
-  const result = await fetch(url, { method:'POST', headers:{...headers, Prefer:'resolution=merge-duplicates,return=minimal'}, body:JSON.stringify(batch), signal:AbortSignal.timeout(30000) });
-  if (!result.ok) throw new Error(`Cloud event upload failed: HTTP ${result.status} ${await result.text()}`);
-}
 
+const endpoint=baseUrl+'/rest/v1/events';
+const added=changedRows.filter(row=>!remoteById.has(row.id));
+for(let i=0;i<added.length;i+=100){
+  const res=await fetch(endpoint+'?on_conflict=id',{method:'POST',headers:{...headers,Prefer:'resolution=ignore-duplicates'},body:JSON.stringify(added.slice(i,i+100)),signal:AbortSignal.timeout(30000)});
+  if(!res.ok)throw Error('Insert failed '+res.status+' '+await res.text());
+}
+// Don't overwrite a decision made while the crawler was working.
+const updates=changedRows.filter(row=>remoteById.has(row.id));
+await Promise.all(Array.from({length:5},async()=>{
+  while(updates.length){
+    const row=updates.pop(),old=remoteById.get(row.id);
+    const url=new URL(endpoint);
+    url.searchParams.set('id','eq.'+row.id);
+    for(const key of ['updated_at','moderated_at','status'])url.searchParams.set(key,old[key]==null?'is.null':'eq.'+old[key]);
+    const res=await fetch(url,{method:'PATCH',headers:{...headers,Prefer:'return=representation'},body:JSON.stringify(row),signal:AbortSignal.timeout(30000)});
+    if(!res.ok)throw Error('Update failed '+res.status+' '+await res.text());
+    if(!(await res.json()).length)catalog.events=catalog.events.filter(e=>e.id!==row.id);
+  }
+}));
 const expiredBeforeSync = remote.filter(event => event.end_date < TODAY).length;
 const expiredUrl = new URL(`${baseUrl}/rest/v1/events`);
 expiredUrl.searchParams.set('end_date', `lt.${TODAY}`);
@@ -139,4 +143,4 @@ await writeFile(EVENTS_PATH, JSON.stringify(catalog, null, 2) + '\n', 'utf8');
 const approved = catalog.events.filter(event => event.status === 'Approved');
 await writeFile(PREVIEW_PATH, `window.LOCAL_APPROVED_EVENTS = ${JSON.stringify(approved)};\n`, 'utf8');
 await writeFile(ADMIN_PATH, `window.ADMIN_EVENTS = ${JSON.stringify(catalog.events)};\n`, 'utf8');
-console.log(`Synchronized ${rows.length} current events to Supabase (${changedRows.length} changed); used ${summaryFallbacks} clean summaries as activity descriptions; assessed ${newlyAssessedKid} unpublished family labels and ${newlyAssessedVenue} indoor/outdoor labels; removed ${removedExpired} expired events (previously ${expiredBeforeSync}); ${approved.length} approved, ${catalog.events.filter(event=>event.status==='Pending').length} awaiting review, and ${catalog.events.filter(event=>event.status==='NeedsInfo').length} needing staff information.`);
+console.log(`Synchronized ${rows.length} current events to Supabase (${changedRows.length} changed); assessed ${newlyAssessedKid} unpublished family labels and ${newlyAssessedVenue} indoor/outdoor labels; removed ${removedExpired} expired events (previously ${expiredBeforeSync}); ${approved.length} approved, ${catalog.events.filter(event=>event.status==='Pending').length} awaiting review, and ${catalog.events.filter(event=>event.status==='NeedsInfo').length} needing staff information.`);

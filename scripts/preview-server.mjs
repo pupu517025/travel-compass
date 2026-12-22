@@ -1,3 +1,4 @@
+import '../services/review.js';
 import { createServer } from 'node:http';
 import { readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
@@ -46,26 +47,22 @@ const server = createServer(async (request, response) => {
       return;
     }
     if (pathname === '/api/events/update' && request.method === 'POST') {
-      let body='';for await(const chunk of request){body+=chunk;if(body.length>32768){sendJson(response,413,{error:'Request too large'});return;}}
+      let body='';for await(const chunk of request){body+=chunk;if(body.length>524288){sendJson(response,413,{error:'Request too large'});return;}}
       let update;try{update=JSON.parse(body)}catch{sendJson(response,400,{error:'Invalid JSON'});return;}
       if(!update?.id||!update.fields||typeof update.fields!=='object'){sendJson(response,400,{error:'Invalid event update'});return;}
       const data=JSON.parse(await readFile(eventsPath,'utf8'));
       const event=data.events.find(item=>item.id===update.id);if(!event){sendJson(response,404,{error:'Activity not found'});return;}
-      const allowed=['title','start_date','end_date','location_name','location_address','location_precision','detail_description','summary','kid_friendly_assessment','indoor_assessment','source_url'];
+      const allowed=['source_refs','title','start_date','end_date','location_name','location_address','location_precision','detail_description','summary','kid_friendly_assessment','indoor_assessment','source_url'];
       for(const field of allowed)if(Object.hasOwn(update.fields,field))event[field]=update.fields[field];
       event.activity_time=null;
       event.kid_friendly=event.kid_friendly_assessment==='yes';
       if(!['indoor','mixed'].includes(event.indoor_assessment))event.indoor_assessment='outdoor';
       event.category=event.indoor_assessment==='indoor'?'室內':event.indoor_assessment==='outdoor'?'大自然':'市區';
-      if(event.location_address)event.location_precision='address';
-      const missing=[];
-      if(!event.start_date||!event.end_date)missing.push('活動日期');
-      if((!event.location_name&&!event.location_address)||['unknown','county'].includes(event.location_precision))missing.push('活動地點');
-      const hasDescription=[event.detail_description,event.summary].some(value=>{const text=String(value||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();return text.length>=25&&!/^(?:活動內容請參考官方公告|相關細節可電洽|活動相關細節可電洽)/.test(text)});
-      if(!hasDescription)missing.push('活動簡介');
-      if(!['yes','no'].includes(event.kid_friendly_assessment))missing.push('親子友善判斷');
-      if(!['indoor','outdoor','mixed'].includes(event.indoor_assessment))missing.push('室內／戶外判斷');
-      event.missing_fields=missing;event.status=missing.length?'NeedsInfo':'Pending';event.updated_at=new Date().toISOString();
+      const missing=Review.missing(event);
+      if(Review.record(event).returned)missing.push('退回後請人工確認');
+      event.missing_fields=missing;
+      event.status=update.fields.status==='Rejected'?'Rejected':missing.length?'NeedsInfo':update.fields.status==='Approved'?'Approved':'Pending';
+      event.updated_at=new Date().toISOString();
       data.updated_at=event.updated_at;await saveJson(eventsPath,data);
       const approved=data.events.filter(item=>item.status==='Approved');
       await writeFile(previewPath,`window.LOCAL_APPROVED_EVENTS = ${JSON.stringify(approved)};\n`,'utf8');

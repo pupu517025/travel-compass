@@ -359,6 +359,10 @@ const approved=events.filter(event=>event.status==='Approved');
 await writeFile(PREVIEW_PATH,`window.LOCAL_APPROVED_EVENTS = ${JSON.stringify(approved)};\n`,'utf8');
 await writeFile(ADMIN_DATA_PATH,`window.ADMIN_EVENTS = ${JSON.stringify(events)};\n`,'utf8');
 const summary={fetched_at:new Date().toISOString(),sources:reports.map(({events,...report})=>report),source_count:sources.length,successful:reports.filter(report=>report.status==='ok').length,failed:reports.filter(report=>report.status==='error').length,candidates:reports.reduce((sum,report)=>sum+(report.candidates||0),0),new_pending:imported,merged_duplicates:duplicates,total_events:events.length,approved:approved.length};
+
+let history=[];
+try{history=JSON.parse(await readFile(resolve(ROOT,'data/county-source-status.json'),'utf8')).history||[];}catch{}
+summary.history=[{day:TODAY,successful:summary.successful,failed:summary.failed,candidates:summary.candidates,imported,duplicates},...history.filter(h=>h.day!==TODAY)].slice(0,30);
 await writeFile(REPORT_PATH,JSON.stringify(summary,null,2)+'\n','utf8');
 console.log(`County sources: ${summary.successful}/${summary.source_count} reachable; ${summary.candidates} candidates; ${imported} new events, ${duplicates} merged as duplicates.`);
 for(const report of reports) console.log(`${report.status==='ok'?'OK':'SKIP'} ${report.city} · ${report.source} · ${report.candidates||0} 筆${report.error?` · ${report.error}`:''}`);

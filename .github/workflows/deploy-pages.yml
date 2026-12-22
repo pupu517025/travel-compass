@@ -29,7 +29,7 @@ jobs:
           cp index.html admin.html dist/
           cp -r services utils dist/
           cp -r assets/* dist/assets/
-          cp data/app-config.js data/taiwan.js data/tourism-events-preview.js dist/data/
+          cp data/county-source-status.json data/app-config.js data/taiwan.js data/tourism-events-preview.js dist/data/
           printf 'window.ADMIN_EVENTS = [];\n' > dist/data/admin-events.js
       - uses: actions/upload-pages-artifact@v4
         with:

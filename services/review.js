@@ -1,0 +1,44 @@
+(function(){
+const SIGNATURE_POSITIVE = /節慶|年度盛事|年度活動|季節限定|地方節|祭典|豐年祭|燈會|燈節|嘉年華|跨年|耶誕城|聖誕城|花季|花火|煙火|音樂祭|藝術季|文化季|美食節|農產節|茶博|茶業博覽會|博覽會|民俗|熱氣球|慶典|豆干|豆腐|食農|地方美食|農村旅遊節|遶境|蜂炮|迎王|花海|桐花祭|文化節|豐年節|觀光季|螢火季|櫻花祭|天燈|龍舟節/;
+const SIGNATURE_EXCLUDE = /路跑|馬拉松|自行車|單車|騎乘賽|鐵人三項|泳渡|越野賽|登山賽|運動競賽/;
+
+function isSignatureActivity(event = {}) {
+  const text = `${event.title || ''} ${event.summary || ''}`.normalize('NFKC');
+  return !SIGNATURE_EXCLUDE.test(text) && SIGNATURE_POSITIVE.test(text);
+}
+
+
+function record(e){return e.source_refs?.find(r=>r?.review)?.review||{}}
+function setRecord(e,review){
+  e.source_refs=[...(e.source_refs||[]).filter(r=>!r?.review),{review}];
+}
+function destination(e){
+  const place=(e.location_precision==='address'?e.location_address:e.location_precision==='place'?e.location_name:'')?.trim();
+  if(place && place.length>=3 && !/待定|待確認|尚未|全境|各地|多處|周邊|沿線|及周遭|、|；|https?:|活動時間|主辦單位/.test(place) && !/[縣市鄉鎮區村里]$/.test(place) && place.length<=65)
+    return place.includes(e.city)?place:[e.city,e.district,place].filter(Boolean).join(' ');
+  if(e.location_precision==='event'&&e.lat>21&&e.lat<27&&e.lng>118&&e.lng<123)return e.lat+','+e.lng;
+  return '';
+}
+function missing(e){
+  const m=[];
+  if(!e.start_date||!e.end_date||e.end_date<e.start_date)m.push('活動日期');
+  if(!destination(e))m.push('可導航場址');
+  if(![e.detail_description,e.summary].some(v=>v?.trim().length>=25&&!/^(活動內容請參考|相關細節可電洽|活動相關細節可電洽)|<[^>]+>/.test(v.trim())))m.push('活動簡介');
+  if(!/^https?:\/\/[^\s/]+/i.test(e.source_url||''))m.push('來源網址');
+  if(!['yes','no'].includes(e.kid_friendly_assessment))m.push('親子友善判斷');
+  if(!['indoor','outdoor','mixed'].includes(e.indoor_assessment))m.push('室內／戶外判斷');
+  return m;
+}
+function score(e){
+  const t=[e.title,e.summary,e.detail_description].join(' ');
+  return 1+[/民俗|傳統|百年|地方|在地|原住民|客家|文化|遶境|祭典|特產/,/一年一度|限定|年度|花季|燈會|跨年|豐年|花火/,/體驗|品嚐|手作|展演|市集|遊行|踩街|導覽/,/燈光|煙火|燈會|花海|花火|熱氣球|表演|巡遊|遶境|蜂炮/].filter(p=>p.test(t)).length;
+}
+function progress(e,today){
+  const old=record(e);
+  if(old.last===today)return;
+  if(old.days>=7){setRecord(e,{...old,last:today});return;}
+  const consecutive=Date.parse(today)-Date.parse(old.last)===86400000;
+  setRecord(e,{...old,last:today,days:consecutive?(old.days||0)+1:1});
+}
+globalThis.Review={signature:isSignatureActivity,record,setRecord,destination,missing,score,progress};
+})();

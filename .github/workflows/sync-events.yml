@@ -13,6 +13,7 @@ on:
       - scripts/sync-tourism-events.mjs
       - scripts/enrich-event-details.mjs
       - scripts/event-enrichment.mjs
+      - services/review.js
       - scripts/sync-supabase-events.mjs
       - 功能說明.md
   schedule:
@@ -40,8 +41,6 @@ jobs:
         run: node scripts/sync-tourism-events.mjs
       - name: Collect official county calendars
         run: node scripts/sync-county-events.mjs
-      - name: Research event pages and transport details
-        run: node scripts/enrich-event-details.mjs
       - name: Sync activity data to Supabase
         run: node scripts/sync-supabase-events.mjs
         env:
@@ -64,7 +63,7 @@ jobs:
           cp index.html admin.html dist/
           cp -r services utils dist/
           cp -r assets/* dist/assets/
-          cp data/app-config.js data/taiwan.js data/tourism-events-preview.js dist/data/
+          cp data/county-source-status.json data/app-config.js data/taiwan.js data/tourism-events-preview.js dist/data/
           printf 'window.ADMIN_EVENTS = [];\n' > dist/data/admin-events.js
       - name: Upload website artifact
         uses: actions/upload-pages-artifact@v4
