@@ -7,7 +7,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import vm from 'node:vm';
-import { plainText, cleanSummary, classifyActivity } from './event-enrichment.mjs';
+import { plainText, cleanSummary, classifyActivity, isSignatureActivity } from './event-enrichment.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUTPUT = resolve(ROOT, 'data/tourism-events.json');
@@ -162,6 +162,8 @@ async function main() {
   for (const record of records) {
     const event = toAppEvent(record, oldById);
     if (!event) continue;
+    event.source_category=JSON.stringify(deepValue(record,['EventClasses','EventClass'])||'');
+    if (!isSignatureActivity(event)) continue;
     const identity = `${event.city}|${event.district}|${event.title.normalize('NFKC').replace(/\s/g,'')}|${event.end_date}`;
     const prior = byEvent.get(identity);
     if (!prior || (!prior.source_url && event.source_url)) byEvent.set(identity, event);

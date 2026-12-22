@@ -55,8 +55,9 @@
       const authStatus=document.querySelector('#authStatus');
       const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
       const fmt=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')?`${d.slice(0,4)}/${d.slice(5,7)}/${d.slice(8,10)}`:'日期未提供';
-      const signaturePattern=/(節慶|年度盛事|年度活動|季節限定|地方節|祭典|豐年祭|燈會|燈節|嘉年華|跨年|耶誕城|聖誕城|花季|花火|音樂祭|藝術季|文化季|美食節|農產節|茶博|博覽會|馬拉松|路跑|煙火|民俗|熱氣球|國際|全國|大賞|慶典)/;
-      const isSignature=e=>e.is_signature===true||signaturePattern.test(`${e.title||''} ${e.summary||''}`);
+      const signaturePattern=/(節慶|年度盛事|年度活動|季節限定|地方節|祭典|豐年祭|燈會|燈節|嘉年華|跨年|耶誕城|聖誕城|花季|花火|煙火|音樂祭|藝術季|文化季|美食節|農產節|茶博|茶業博覽會|博覽會|民俗|熱氣球|慶典|豆干|豆腐|食農|地方美食|農村旅遊節)/;
+      const signatureExclude=/(路跑|馬拉松|自行車|單車|騎乘賽|鐵人三項|泳渡|越野賽|登山賽|運動競賽)/;
+      const isSignature=e=>!signatureExclude.test(`${e.title||''} ${e.summary||''}`.normalize('NFKC'))&&signaturePattern.test(`${e.title||''} ${e.summary||''}`.normalize('NFKC'));
       function updateStats(){document.querySelector('#allCount').textContent=events.length;document.querySelector('#approvedCount').textContent=events.filter(e=>e.status==='Approved').length;document.querySelector('#pendingCount').textContent=events.filter(e=>e.status==='Pending').length;document.querySelector('#needsInfoCount').textContent=events.filter(e=>e.status==='NeedsInfo').length}
       function populateCities(){const selected=city.value;city.replaceChildren(new Option('全部縣市',''));for(const name of [...new Set(events.map(e=>e.city).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-Hant')))city.add(new Option(`${name} (${events.filter(e=>e.city===name).length})`,name));city.value=selected}
       updateStats();

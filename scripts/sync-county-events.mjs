@@ -6,7 +6,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import { plainText, cleanSummary, classifyActivity } from './event-enrichment.mjs';
+import { plainText, cleanSummary, classifyActivity, isSignatureActivity } from './event-enrichment.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const EVENTS_PATH = resolve(ROOT, 'data/tourism-events.json');
@@ -139,6 +139,7 @@ function makeEvent({title, description='', start, end=start, url, source, city, 
   if (!title || title.length < 3 || title.length > 180 || !start || !end || end < TODAY || !city) return null;
   const place = extractLocation(`${title} ${description} ${cleanText(raw)}`, city, raw, structuredLocation);
   const classification=classifyActivity(title,description);
+  if(!isSignatureActivity({title,summary:description})) return null;
   return {
     id:`county_${hash(`${city}|${normalTitle(title)}|${start}|${end}`)}`,
     source_id:`${source.name}:${hash(`${normalTitle(title)}|${start}|${end}`)}`,

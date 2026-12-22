@@ -3,7 +3,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { plainText, cleanSummary, assessKidFriendly, assessIndoor } from './event-enrichment.mjs';
+import { plainText, cleanSummary, assessKidFriendly, assessIndoor, isSignatureActivity } from './event-enrichment.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const EVENTS_PATH = resolve(ROOT, 'data/tourism-events.json');
@@ -13,8 +13,7 @@ const USER_AGENT = 'TravelCompassEventResearch/1.0 (+event detail and transport 
 const SOCIAL_HOST = /(^|\.)(facebook\.com|instagram\.com|youtube\.com|youtu\.be|line\.me|line\.voom|x\.com|twitter\.com|tiktok\.com)$/i;
 const TRANSPORT = /接駁車|接駁資訊|大眾運輸|搭乘(?:捷運|公車|台鐵|火車|高鐵|客運)|(?:捷運|公車|台鐵|火車|高鐵|客運)(?:站|線|轉乘|路線)|停車(?:資訊|場)|步行約|機捷|發車時間|班次|免費接駁|shuttle|public transport|railway|\bMRT\b|\bbus\b|parking/i;
 const OFFICIAL_LINK = /官方網站|活動官網|活動網站|活動頁面|活動資訊|交通資訊|交通方式|交通指南|大眾運輸|接駁|交通管制|停車資訊/i;
-const SIGNATURE = /節慶|年度盛事|年度活動|季節限定|地方節|祭典|豐年祭|燈會|燈節|嘉年華|跨年|耶誕城|聖誕城|花季|花火|音樂祭|藝術季|文化季|美食|食農|料理|餐飲|咖啡|豆干|豆腐|甜點|農產節|茶博|博覽會|馬拉松|路跑|煙火|民俗|熱氣球|國際|全國|大賞|慶典/;
-const RESEARCH_VERSION=11;
+const RESEARCH_VERSION=12;
 let curatedLinks=[];
 try { curatedLinks=JSON.parse(await readFile(LINKS_PATH,'utf8')); } catch {}
 
@@ -188,7 +187,7 @@ async function searchWeb(query) {
 async function searchEventDescription(event,refs) {
   const searchIsFresh=refs.some(ref=>ref?.web_search_source_hash===event.source_hash&&Date.now()-Date.parse(ref.web_search_attempted_at||'')<14*86400000);
   if(searchIsFresh)return null;
-  const queries=[`"${event.title}" ${event.city||''} 活動簡介`,`${event.title} ${event.city||''} 活動 主辦單位`];
+  const queries=[`"${event.title}" ${event.city||''} 歷史 由來 活動介紹`,`${event.title} ${event.city||''} 活動特色 主辦單位 地點 地址`];
   let candidates=[];
   for(const query of queries){
     const results=await searchWeb(query);
@@ -204,10 +203,11 @@ async function searchEventDescription(event,refs) {
     const pageSummary=cleanSummary(pageDescription,event.title,180);
     const snippetSummary=cleanSummary(candidate.snippet,event.title,180);
     const description=Array.from(pageSummary).length>=25?pageDescription:Array.from(snippetSummary).length>=25?snippetSummary:'';
-    if(!description)continue;
+    const place=page?structuredPlace(page.html):null;
+    if(!description&&!place?.name&&!place?.address)continue;
     const finalUrl=page?.url||candidate.url;
     const finalName=page?meta(page.html,'og:site_name')||candidate.title:candidate.title||'網路搜尋結果';
-    return {url:finalUrl,name:finalName,detail_description:description,detail_summary:cleanSummary(description,event.title,180),web_search_source_hash:event.source_hash,web_search_attempted_at:new Date().toISOString(),detail_researched_at:new Date().toISOString(),detail_research_version:RESEARCH_VERSION};
+    return {url:finalUrl,name:finalName,detail_description:description,detail_summary:cleanSummary(description,event.title,180),location_name:place?.name||'',location_address:place?.address||'',location_precision:place?.address?'address':place?.name?'place':'',lat:Number.isFinite(place?.lat)&&place.lat?place.lat:null,lng:Number.isFinite(place?.lng)&&place.lng?place.lng:null,web_search_source_hash:event.source_hash,web_search_attempted_at:new Date().toISOString(),detail_researched_at:new Date().toISOString(),detail_research_version:RESEARCH_VERSION};
   }
   return {url:'https://html.duckduckgo.com/html/?q='+encodeURIComponent(`"${event.title}" ${event.city||''} 活動簡介`),name:'網路搜尋紀錄',web_search_source_hash:event.source_hash,web_search_attempted_at:new Date().toISOString(),detail_research_version:RESEARCH_VERSION};
 }
@@ -262,7 +262,8 @@ async function enrich(event) {
   const sourceDescriptionExists=refs.some(ref=>Array.from(cleanSummary(ref?.detail_description,event.title,180)).length>=25);
   const currentDescription=cleanSummary(event.detail_description,event.title,180);
   const currentSummary=cleanSummary(event.summary,event.title,180);
-  const needsWebSearch=!sourceDescriptionExists&&(!currentDescription||currentDescription===currentSummary);
+  const hasNavigablePlace=Boolean(event.location_url||event.location_precision==='address'&&event.location_address||event.location_precision==='place'&&event.location_name||event.location_precision==='event'&&event.lat&&event.lng||refs.some(ref=>ref?.location_url||ref?.location_address||ref?.location_name));
+  const needsWebSearch=(!sourceDescriptionExists&&(!currentDescription||currentDescription===currentSummary))||!hasNavigablePlace;
   if(needsWebSearch){
     webSearchAttempts++;
     const result=await searchEventDescription(event,refs);
@@ -309,7 +310,7 @@ async function pool(items,limit,fn) {
 }
 
 const catalog=JSON.parse(await readFile(EVENTS_PATH,'utf8'));
-const events=(catalog.events||[]).filter(event=>['Approved','Pending','NeedsInfo'].includes(event.status)&&event.end_date>=TODAY&&SIGNATURE.test(`${event.title||''} ${event.summary||''}`));
+const events=(catalog.events||[]).filter(event=>['Approved','Pending','NeedsInfo'].includes(event.status)&&event.end_date>=TODAY&&isSignatureActivity(event));
 let enriched=0;
 let webSearchAttempts=0;
 let webSearchFound=0;

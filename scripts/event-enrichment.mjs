@@ -15,6 +15,14 @@ export function plainText(value) {
     .replace(/\s+/g, ' ').trim();
 }
 
+const SIGNATURE_POSITIVE = /節慶|年度盛事|年度活動|季節限定|地方節|祭典|豐年祭|燈會|燈節|嘉年華|跨年|耶誕城|聖誕城|花季|花火|煙火|音樂祭|藝術季|文化季|美食節|農產節|茶博|茶業博覽會|博覽會|民俗|熱氣球|慶典|豆干|豆腐|食農|地方美食|農村旅遊節/;
+const SIGNATURE_EXCLUDE = /路跑|馬拉松|自行車|單車|騎乘賽|鐵人三項|泳渡|越野賽|登山賽|運動競賽/;
+
+export function isSignatureActivity(event = {}) {
+  const text = `${event.title || ''} ${event.summary || ''} ${event.source_category || ''}`.normalize('NFKC');
+  return !SIGNATURE_EXCLUDE.test(text) && SIGNATURE_POSITIVE.test(text);
+}
+
 export function cleanSummary(value, title = '', limit = 100) {
   let result = plainText(value);
   if (/^(?:活動內容)?請參考官方公告[。.!！]?\s*$/.test(result)) return '';
