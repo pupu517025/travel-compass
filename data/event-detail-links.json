@@ -1,5 +1,66 @@
 [
   {
+    "title_pattern":"^2026.*尋找風獅爺",
+    "url":"https://www.kinmen.gov.tw/News_Content2.aspx?n=98E3CA7358C89100&s=C1808D5C462F08E3&sms=BF7D6D478B935644",
+    "name":"金門縣政府｜金沙戲院 AR 任務",
+    "location_name":"金沙戲院",
+    "location_precision":"place",
+    "venue_role":"任務地標",
+    "description":"帶著手機走進金門聚落，透過定位、問答和圖鑑蒐集風獅爺。金沙戲院是其中一個 AR 任務點，並非統一報到處。其他任務位置與優惠券兌換條件，請查看尋找風獅爺 APP。"
+  },
+  {
+    "title_pattern":"^2026.*花蓮幸福聖誕城.*聖誕巡禮",
+    "url":"https://www.hl.gov.tw/News_Content.aspx?n=32725&s=234694",
+    "name":"花蓮縣政府｜聖誕巡禮首站",
+    "location_name":"天主教美崙進教之佑主教座堂",
+    "location_precision":"place",
+    "venue_role":"巡禮首站",
+    "description":"花蓮十三鄉鎮市的教會接力布置聖誕燈飾，佳音車沿途報佳音。地圖標示 11 月 29 日首場點燈的美崙主教座堂，各站日期與場地不同，出發前請先核對當天的巡禮公告。"
+  },
+  {
+    "title_pattern":"^2027.*一見雙雕藝術季",
+    "url":"https://www.tad.gov.tw/m1.aspx?lid=082105&sNo=0001019",
+    "name":"觀光署｜一見雙雕藝術季",
+    "location_name":"七股鹽山",
+    "location_precision":"place",
+    "venue_role":"代表地標",
+    "unconfirmed_dates":true,
+    "description":"一見雙雕以鹽雕與光雕呈現雲嘉南沿海的鹽業故事。七股鹽山與北門井仔腳瓦盤鹽田是兩處代表地標，地圖先標示七股鹽山。各展區內容與日期請以當年度公告為準。"
+  },
+  {
+    "title_pattern":"^2027.*[臺台]中國際踩舞嘉年華",
+    "url":"https://www.tad.gov.tw/m1.aspx?lid=082112&sNo=0001019",
+    "name":"觀光署｜潭子場路線",
+    "location_name":"潭秀國中",
+    "location_precision":"place",
+    "venue_role":"潭子路線終點地標",
+    "unconfirmed_dates":true,
+    "description":"踩舞嘉年華集結街舞、民俗與現代舞團，沿街展演。地圖標示潭子路線的終點地標潭秀國中，供辨認路線，並非入校指引。北屯另有路線，請依場次確認出發地。"
+  },
+  {
+    "title_pattern":"^2027.*奔羊節",
+    "url":"https://www.tad.gov.tw/m1.aspx?lid=082073&sNo=0001019",
+    "name":"觀光署｜清境農場奔羊節",
+    "location_name":"清境農場",
+    "location_precision":"place",
+    "venue_role":"代表地標",
+    "unconfirmed_dates":true,
+    "description":"清境農場以趕羊與剪毛表演慶祝農場生日。地圖標示清境農場，台 14 甲線的活動路段並非停車地點。請依當年度公告確認觀賞區及交通管制。"
+  },
+  {
+    "title_pattern":"^2027.*[臺台]中媽祖國際觀光文化節",
+    "url":"https://www.tad.gov.tw/m1.aspx?lid=082077&sNo=0001019",
+    "name":"觀光署｜臺中媽祖國際觀光文化節",
+    "unconfirmed_dates":true,
+    "description":"臺中媽祖國際觀光文化節串聯十二間百年宮廟，從大甲媽祖遶境延伸至各地廟埕的信仰與表演活動。各宮廟的節目分開舉辦，應依當年度場次選擇目的地。"
+  },
+  {
+    "title_pattern":"^2027.*臺三線藝術季",
+    "url":"https://www.tad.gov.tw/m1.aspx?lid=081906&sNo=0001019",
+    "name":"觀光署｜臺三線藝術季各展區",
+    "unconfirmed_dates":true
+  },
+  {
     "title_pattern":"^2026.*阿里山林鐵賞櫻、賞楓",
     "name":"林鐵及文資處｜楓度翩翩集合資訊",
     "url":"https://afrch.forest.gov.tw/0000689",

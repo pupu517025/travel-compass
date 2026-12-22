@@ -14,10 +14,14 @@ function setRecord(e,review){
 }
 function destination(e){
   const place=(e.location_precision==='address'?e.location_address:e.location_precision==='place'?e.location_name:'')?.trim();
+  if(place&&/(?:\d+|[一二三四五六七八九十百兩多]+)\s*[間處座個所家](?:百年|特色|在地)?(?:宮廟|寺廟|場館|景點|展區|會場|教會|店家|學校)|各(?:鄉鎮|宮廟|展區|場館)|多點活動|地區$|全市|全縣/.test(place.normalize('NFKC')))return '';
   if(place && place.length>=3 && !/待定|待確認|尚未|全境|各地|多處|周邊|沿線|及周遭|、|；|，|https?:|活動時間|主辦單位|粉絲團|交通資訊|歡迎|查詢|公路里程|路.{0,5}至|K[-~]|境內|鎮公所$|遊樂區內$/.test(place) && (!/[縣市鄉鎮區村里]$/.test(place)||/(森林遊樂區|親水遊憩區|風景特定區)$/.test(place)) && place.length<=65)
     return place.includes(e.city)?place:[e.city,e.district,place].filter(Boolean).join(' ');
   if(e.location_precision==='event'&&e.lat>21&&e.lat<27&&e.lng>118&&e.lng<123)return e.lat+','+e.lng;
   return '';
+}
+function venueRole(e){
+  return e.source_refs?.find(r=>r?.venue_role&&r.location_name===e.location_name)?.venue_role||'';
 }
 function cleanIntro(value){
   let text=String(value||'').trim();
@@ -53,5 +57,5 @@ function progress(e,today){
   const consecutive=Date.parse(today)-Date.parse(old.last)===86400000;
   setRecord(e,{...old,last:today,days:consecutive?(old.days||0)+1:1});
 }
-globalThis.Review={signature:isSignatureActivity,record,setRecord,destination,missing,score,progress,usable,cleanIntro};
+globalThis.Review={signature:isSignatureActivity,record,setRecord,destination,missing,score,progress,usable,cleanIntro,venueRole};
 })();

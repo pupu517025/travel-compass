@@ -43,7 +43,27 @@ function structuredEvent(html) {
   }
   return '';
 }
+const venueRules=[
+  ['集合／報到點',/集合地點|報到地點|集合車站|報到場地/],
+  ['主會場',/主會場|主要會場|主場地|活動主場/],
+  ['入口／起點',/活動入口|入場入口|遊行起點|踩街起點|路線起點/],
+  ['指定停車場',/官方指定停車場|活動指定停車場|指定停車場/],
+  ['代表地標',/代表地標|活動地標|賞燈起點|任務地點/]
+];
+function labeledPlace(text){
+  for(const [venue_role,label] of venueRules){
+    const pattern=new RegExp('(?:'+label.source+')\\s*(?:為|：|:|設於|位於)\\s*(?:【[^】]{1,25}】)?([^。；;，、：:\\n]{1,32}?(?:車站|遊客中心|服務中心|廣場|公園|文化中心|大門|入口|停車場|路口|國小|國中|戲院|農場|鹽山|鹽田|宮|寺|堂|館|碼頭|園區|號))(?:[一二三四五1-5]樓)?(?=[。；;\\s]|$)','g');
+    const names=[...new Set([...text.matchAll(pattern)].map(m=>m[1].trim()))];
+    if(names.length>1)return null;
+    if(names.length&&Review.destination({location_precision:'place',location_name:names[0]}))
+      return {name:names[0],address:'',venue_role};
+  }
+  return null;
+}
 function structuredPlace(html) {
+  const text=clean(bodyHtml(html)||html);
+  const labeled=labeledPlace(text);
+  if(labeled)return labeled;
   for (const match of html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
     try {
       const root=JSON.parse(match[1].replace(/^\uFEFF/,''));
@@ -62,9 +82,6 @@ function structuredPlace(html) {
       const found=visit(root);if(found)return found;
     } catch {}
   }
-  const text=clean(bodyHtml(html)||html);
-  const meeting=text.match(/(?:集合地點|報到地點|集合車站|報到場地)\s*(?:為|：|:)\s*(?:【[^】]{1,25}】)?([^。；;，、]{2,32}?(?:車站|遊客中心|服務中心|廣場|公園|文化中心|大門))(?:[一二三四五1-5]樓)?(?:[。；;，\s]|$)/);
-  if(meeting)return {name:meeting[1].trim(),address:''};
   const match=text.match(/(?:活動地點|活動場地|舉辦地點|會場|展演地點)[：:\s]*([^。；;\n]{3,100})/);
   return match?{name:match[1].trim(),address:'',lat:null,lng:null}:null;
 }
@@ -223,7 +240,7 @@ async function searchEventDescription(event,refs) {
       if(!fallback&&Review.usable(description))fallback={url:finalUrl,name:finalName,detail_description:description};
       continue;
     }
-    return {url:finalUrl,name:finalName,detail_description:description,detail_summary:cleanSummary(description,event.title,180),location_name:place?.name||'',location_address:place?.address||'',location_precision:place?.address?'address':place?.name?'place':'',lat:Number.isFinite(place?.lat)&&place.lat?place.lat:null,lng:Number.isFinite(place?.lng)&&place.lng?place.lng:null,web_search_source_hash:event.source_hash,web_search_attempted_at:new Date().toISOString(),detail_researched_at:new Date().toISOString(),detail_research_version:RESEARCH_VERSION};
+    return {url:finalUrl,name:finalName,...(place?.venue_role?{venue_role:place.venue_role}:{}),detail_description:description,detail_summary:cleanSummary(description,event.title,180),location_name:place?.name||'',location_address:place?.address||'',location_precision:place?.address?'address':place?.name?'place':'',lat:Number.isFinite(place?.lat)&&place.lat?place.lat:null,lng:Number.isFinite(place?.lng)&&place.lng?place.lng:null,web_search_source_hash:event.source_hash,web_search_attempted_at:new Date().toISOString(),detail_researched_at:new Date().toISOString(),detail_research_version:RESEARCH_VERSION};
   }
   return fallback;
 }
@@ -235,26 +252,30 @@ function pageRef(page,event,curated) {
   const resolvedDescription=curated?.description||description;
   const resolvedTransport=curated?.transport||transport;
   if(!resolvedDescription&&!resolvedTransport&&!place.name&&!place.address&&!curated?.location_name) return null;
-  return {name:meta(page.html,'og:site_name')||curated?.name||event.source_name||'活動資訊來源',url:page.url,detail_description:resolvedDescription,detail_summary:resolvedDescription?cleanSummary(resolvedDescription,event.title,180):'',transport_info:resolvedTransport,transport_url:resolvedTransport?(curated?.transport_url||page.url):'',location_name:curated?.location_name||place.name||'',location_address:place.address||'',location_precision:curated?.location_precision||'',lat:Number.isFinite(place.lat)&&place.lat?place.lat:null,lng:Number.isFinite(place.lng)&&place.lng?place.lng:null,indoor_assessment:curated?.indoor_assessment||''};
+  return {...(place.venue_role?{venue_role:place.venue_role}:{}),name:meta(page.html,'og:site_name')||curated?.name||event.source_name||'活動資訊來源',url:page.url,detail_description:resolvedDescription,detail_summary:resolvedDescription?cleanSummary(resolvedDescription,event.title,180):'',transport_info:resolvedTransport,transport_url:resolvedTransport?(curated?.transport_url||page.url):'',location_name:curated?.location_name||place.name||'',location_address:place.address||'',location_precision:curated?.location_precision||'',lat:Number.isFinite(place.lat)&&place.lat?place.lat:null,lng:Number.isFinite(place.lng)&&place.lng?place.lng:null,indoor_assessment:curated?.indoor_assessment||''};
 }
 async function enrich(event) {
   const meta=Review.record(event);
   const retry=['NeedsInfo','Pending'].includes(event.status);
   const eventLinks=curatedLinks.filter(link=>link?.title_pattern&&new RegExp(link.title_pattern,'i').test(event.title||''));
   const venue=eventLinks.find(link=>link.location_name&&['place','address'].includes(link.location_precision));
-  if(retry&&venue){
+  if(retry&&eventLinks.length){
     const locked=meta.edited||[];
-    if(!locked.some(key=>key.startsWith('location_'))){
+    if(venue&&!locked.some(key=>key.startsWith('location_'))){
       event.location_name=venue.location_name;
       event.location_precision=venue.location_precision;
       event.location_address=venue.location_address||'';
       event.lat=event.lng=null;
     }
     event.source_refs=event.source_refs||[];
-    if(!event.source_refs.some(r=>r.url===venue.url))event.source_refs.push({url:venue.url,name:venue.name});
+    for(const link of eventLinks){
+      let ref=event.source_refs.find(r=>r.url===link.url);
+      if(!ref){ref={url:link.url,name:link.name};event.source_refs.push(ref);}
+      if(link.venue_role&&event.location_name===link.location_name)Object.assign(ref,{venue_role:link.venue_role,location_name:link.location_name,location_precision:link.location_precision});
+    }
     if(!locked.includes('start_date')&&!locked.includes('end_date')){
-      if(venue.remaining_date)event.start_date=event.end_date=venue.remaining_date;
-      if(venue.unconfirmed_dates)Review.setRecord(event,{...meta,datesPending:true});
+      if(venue?.remaining_date)event.start_date=event.end_date=venue.remaining_date;
+      if(eventLinks.some(link=>link.unconfirmed_dates))Review.setRecord(event,{...meta,datesPending:true});
     }
   }
   if(retry&&!meta.edited?.includes('detail_description')){
@@ -332,8 +353,23 @@ async function enrich(event) {
   if(detailed&&Review.missing(before).includes('活動簡介'))event.detail_description=Review.cleanIntro(detailed);
 
 
-  const curatedLocation=researchedRefs.find(ref=>Review.destination({...ref,city:event.city,location_precision:ref.location_precision||(ref.location_address?'address':'place')}));
-  if(curatedLocation&&!Review.destination(before)){
+  const choices=[];
+  for(const ref of [...researchedRefs,{url:event.source_url,detail_description:[event.detail_description,event.summary].join(' ')}]){
+    if(!ref.url)continue;
+    const point=labeledPlace(ref.detail_description||'');
+    if(point)choices.push({url:ref.url,location_name:point.name,location_precision:'place',venue_role:point.venue_role});
+    if(ref.location_name||ref.location_address)choices.push(ref);
+  }
+  const priority=ref=>venueRules.findIndex(([role])=>role===ref.venue_role)+1||6;
+  const curatedLocation=choices.sort((a,b)=>priority(a)-priority(b)).find(ref=>Review.destination({...ref,city:event.city,location_precision:ref.location_precision||(ref.location_address?'address':'place')}));
+  if(curatedLocation&&!Review.destination(before)&&!meta.edited?.some(k=>k.startsWith('location_'))){
+    if(curatedLocation.venue_role){
+      event.source_refs=event.source_refs||[];
+      const ref=event.source_refs.find(r=>r.url===curatedLocation.url);
+      if(ref)Object.assign(ref,curatedLocation);
+      else event.source_refs.push(curatedLocation);
+      event.location_address='';
+    }
     event.location_name=curatedLocation.location_name||event.location_name||'';
     event.location_address=curatedLocation.location_address||event.location_address||'';
     if(curatedLocation.lat&&curatedLocation.lng){event.lat=curatedLocation.lat;event.lng=curatedLocation.lng;event.location_precision='event';}

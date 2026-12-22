@@ -108,7 +108,7 @@
       }
       function evidence(e){
         const meta=Review.record(e),point=Review.destination(e);
-        const nav=point?'<a target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(point)+'">查看導航 ↗</a>':'場址待確認';
+        const nav=point?'<a target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(point)+'">'+escape(Review.venueRole(e)||'查看導航')+' ↗</a>':'場址待確認';
         const progress=e.status==='NeedsInfo'?'<div class="'+(manual(e)?'missing':'summary')+'">'+(manual(e)?'需要人工處理 · 已連續補查 7 天':('連續補查 '+(Number(meta.days)||0)+' / 7 天'))+(meta.last?' · 最近補查 '+escape(meta.last):'')+(meta.returned?' · 退回後請重新確認並儲存':'')+'</div>':'';
         const history=(e.source_refs||[]).find(r=>r.history_text);
         return '<div class="reviewLine"><span title="依地方特色、限定性、體驗及拍攝題材初估">推薦 '+Review.score(e)+' / 5</span>'+nav+'<button class="secondary status-action" data-preview="'+escape(e.id)+'">預覽前台</button></div>'+progress+(history?'<p>地方故事 · '+escape(history.history_text)+'</p>':'');
