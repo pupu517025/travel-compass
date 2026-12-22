@@ -20,6 +20,20 @@ function destination(e){
   if(e.location_precision==='event'&&e.lat>21&&e.lat<27&&e.lng>118&&e.lng<123)return e.lat+','+e.lng;
   return '';
 }
+function routeUrl(e,mode){
+  const point=destination(e);
+  if(!point)return '';
+  const params=new URLSearchParams({api:'1',destination:point});
+  if(mode)params.set('travelmode',mode);
+  return 'https://www.google.com/maps/dir/?'+params;
+}
+function mapActions(e,mode){
+  const point=destination(e);
+  if(!point)return '';
+  const search='https://www.google.com/maps/search/?'+new URLSearchParams({api:'1',query:point});
+  const link=(url,label)=>`<a target="_blank" rel="noopener noreferrer" href="${url.replace(/&/g,'&amp;')}">${label}</a>`;
+  return link(search,'📍 查看地圖')+link(routeUrl(e,mode),'🚗 開始導航');
+}
 function venueRole(e){
   return e.source_refs?.find(r=>r?.venue_role&&r.location_name===e.location_name)?.venue_role||'';
 }
@@ -57,5 +71,5 @@ function progress(e,today){
   const consecutive=Date.parse(today)-Date.parse(old.last)===86400000;
   setRecord(e,{...old,last:today,days:consecutive?(old.days||0)+1:1});
 }
-globalThis.Review={signature:isSignatureActivity,record,setRecord,destination,missing,score,progress,usable,cleanIntro,venueRole};
+globalThis.Review={signature:isSignatureActivity,record,setRecord,destination,routeUrl,mapActions,missing,score,progress,usable,cleanIntro,venueRole};
 })();
