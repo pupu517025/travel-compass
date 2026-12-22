@@ -42,10 +42,17 @@ jobs:
       - name: Collect official county calendars
         run: node scripts/sync-county-events.mjs
       - name: Sync activity data to Supabase
+        id: sync
         run: node scripts/sync-supabase-events.mjs
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      - name: Confirm updated review queue
+        if: steps.sync.outputs.confirmed != ''
+        run: echo "已確認 ${{ steps.sync.outputs.confirmed }} 筆活動送審"
+      - name: Confirm Yilan New Year event returned to review
+        if: steps.sync.outputs.yilan_ready == 'true'
+        run: echo "宜蘭市跨年晚會已送審"
       - name: Save refreshed event data
         run: |
           git config user.name "github-actions[bot]"

@@ -113,6 +113,15 @@ for(const event of catalog.events){
     Review.setRecord(event,{...Review.record(event),publishedReview:TODAY});
   }
   event.activity_time=null;
+  event.missing_fields=Review.missing(event);
+  if(Review.record(event).returned)event.missing_fields.push('退回後請人工確認');
+  if(['NeedsInfo','Pending'].includes(event.status)){
+    event.status=event.missing_fields.length?'NeedsInfo':'Pending';
+    if(event.status==='Pending'){
+      const {last,days,...meta}=Review.record(event);
+      Review.setRecord(event,meta);
+    }
+  }
   event.updated_at=remoteById.get(event.id)?.updated_at||now;
 }
 
@@ -162,6 +171,23 @@ await Promise.all(Array.from({length:5},async()=>{
   }
 }));
 const expiredBeforeSync = remote.filter(event => event.end_date < TODAY).length;
+const moved=catalog.events.filter(e=>e.status==='Pending'&&remoteById.get(e.id)?.status==='NeedsInfo');
+const reportFile=resolve(ROOT,'data/county-source-status.json');
+const stats=JSON.parse(await readFile(reportFile,'utf8'));
+stats.returned_to_review=moved.length;
+stats.family_only_completed=moved.filter(e=>remoteById.get(e.id).missing_fields?.length===1&&remoteById.get(e.id).missing_fields[0]==='親子友善判斷').length;
+await writeFile(reportFile,JSON.stringify(stats,null,2)+'\n');
+if(moved.length){
+  const ids=new Set(moved.map(e=>e.id));
+  const response=await fetch(endpoint+'?status=eq.Pending&select=id,missing_fields,detail_description,summary&limit=1000',{headers,signal:AbortSignal.timeout(30000)});
+  if(!response.ok)throw Error('Could not confirm review queue');
+  const confirmed=(await response.json()).filter(e=>ids.has(e.id)&&!e.missing_fields.length&&[e.detail_description,e.summary].some(Review.usable));
+  if(confirmed.length!==ids.size)throw Error('Review queue changed during sync');
+  if(process.env.GITHUB_OUTPUT){
+    await writeFile(process.env.GITHUB_OUTPUT,'confirmed='+confirmed.length+'\n',{flag:'a'});
+    if(confirmed.some(e=>e.id==='Event_376420000A_000385'))await writeFile(process.env.GITHUB_OUTPUT,'yilan_ready=true\n',{flag:'a'});
+  }
+}
 if(audit.size){
   const reportPath=resolve(ROOT,'data/county-source-status.json');
   const report=JSON.parse(await readFile(reportPath,'utf8'));

@@ -1,5 +1,11 @@
 [
   {
+    "title_pattern": "2027.*璀璨蘭城.*宜蘭市跨年晚會",
+    "url": "https://travel.yilan.gov.tw/zh-tw/event/385/",
+    "name": "宜蘭勁好玩｜宜蘭市跨年晚會",
+    "description": "宜蘭運動公園將迎來魏如萱、丁噹、派偉俊等歌手，15 組表演者輪番登台，從流行樂唱到嘻哈。聽歌之餘可以逛美食市集，參加限量打卡贈禮活動，再和現場觀眾一起倒數，欣賞 180 秒高空煙火迎接新年。"
+  },
+  {
     "title_pattern": "2027\\s*桃園跨年晚會",
     "url": "https://taoyuannewyear2027.com/zh-tw/"
   },

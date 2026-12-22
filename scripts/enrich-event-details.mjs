@@ -187,7 +187,7 @@ async function searchWeb(query) {
 async function searchEventDescription(event,refs) {
 
   const needs=Review.missing(event);
-  const focus=needs.map(x=>({'可導航場址':'主會場 地址','親子友善判斷':'親子 年齡限制','活動簡介':'由來 特色 介紹','來源網址':'官網'}[x]||x)).join(' ');
+  const focus=needs.map(x=>({'可導航場址':'主會場 地址','活動簡介':'由來 特色 介紹','來源網址':'官網'}[x]||x)).join(' ');
   const base=event.title+' '+event.city;
   const queries=[base+' '+(focus||'歷史 由來'),base+' 活動介紹 地點 '+['主辦單位','旅遊','新聞','觀光局','文化局','官網','地方特色'][new Date(TODAY).getUTCDay()]];
   let candidates=[];
@@ -228,10 +228,21 @@ function pageRef(page,event,curated) {
 async function enrich(event) {
   const meta=Review.record(event);
   const retry=['NeedsInfo','Pending'].includes(event.status);
-  if(retry&&meta.last===TODAY&&Review.missing(event).length){event.status='NeedsInfo';return false;}
+  const eventLinks=curatedLinks.filter(link=>link?.title_pattern&&new RegExp(link.title_pattern,'i').test(event.title||''));
+  if(retry&&!meta.edited?.includes('detail_description')){
+    const curated=eventLinks.find(link=>Review.usable(link.description));
+    const intro=[curated?.description,event.detail_description,event.summary,...(event.source_refs||[]).map(r=>r?.detail_description)].find(Review.usable);
+    if(intro)event.detail_description=Review.cleanIntro(intro);
+    if(curated){
+      event.source_refs=event.source_refs||[];
+      const ref=event.source_refs.find(r=>r.url===curated.url);
+      if(ref)ref.detail_description=curated.description;
+      else event.source_refs.push({url:curated.url,name:curated.name,detail_description:curated.description});
+    }
+  }
+  if(retry&&meta.last===TODAY&&Review.missing(event).length){event.status='NeedsInfo';event.missing_fields=Review.missing(event);return false;}
   if(retry&&!meta.returned&&!Review.missing(event).length&&event.source_refs?.some(r=>r.detail_researched_at)){event.status='Pending';event.missing_fields=[];Review.setRecord(event,{edited:meta.edited||[]});return false;}
   const before=structuredClone(event);
-  const eventLinks=curatedLinks.filter(link=>link?.title_pattern&&new RegExp(link.title_pattern,'i').test(event.title||''));
   const extraUrls=eventLinks.flatMap(link=>[link.url,link.transport_url].filter(Boolean));
   const urls=[event.source_url,...(event.source_refs||[]).map(ref=>ref?.url),...extraUrls].filter((url,index,all)=>/^https?:\/\//i.test(url||'')&&!url.includes("duckduckgo.com/")&&all.indexOf(url)===index);
   const existing=event.source_refs||[];
@@ -290,7 +301,7 @@ async function enrich(event) {
   if((retry||event.publishedAudit)&&attempted)Review.progress(event,TODAY);
   const researchedRefs=refs.filter(ref=>ref?.detail_description||ref?.location_name||ref?.location_address||ref?.transport_info);
   const detailed=researchedRefs.map(ref=>ref.detail_description).filter(Review.usable).sort((a,b)=>b.length-a.length)[0]|| (Review.usable(event.summary)?event.summary:'');
-  if(detailed&&Review.missing(before).includes('活動簡介'))event.detail_description=detailed;
+  if(detailed&&Review.missing(before).includes('活動簡介'))event.detail_description=Review.cleanIntro(detailed);
 
 
   const curatedLocation=researchedRefs.find(ref=>Review.destination({...ref,city:event.city,location_precision:ref.location_precision||(ref.location_address?'address':'place')}));

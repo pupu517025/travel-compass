@@ -19,16 +19,25 @@ function destination(e){
   if(e.location_precision==='event'&&e.lat>21&&e.lat<27&&e.lng>118&&e.lng<123)return e.lat+','+e.lng;
   return '';
 }
+function cleanIntro(value){
+  let text=String(value||'').trim();
+  if(/^(?:發[布佈]日期|更新日期|閱讀人數|人氣)/.test(text)){
+    text=text.replace(/^[\s\S]{0,350}?加入\s*(?:Google|iOS)\s*行事曆\s*/i,'')
+      .replace(/^(?:(?:(?:發[布佈]日期|更新日期)\s*[:：]?\s*\d{4}[-/]\d{1,2}[-/]\d{1,2}|(?:閱讀人數|人氣)\s*[:：]?\s*[\d,]+)\s*)+/,'');
+  }
+  return text.trim();
+}
 function usable(text){
+  text=cleanIntro(text);
+  if(/^(?:活動日期|活動地點|更新日期|人氣|發布日期)/.test(text))return false;
   return typeof text==='string'&&text.trim().length>=25&&!/活動內容請參考|相關細節可電洽|<[^>]+>|跳到中央|搜尋分類|網站導覽|關於本局|各館室開放|登入以|Log into|Welcome back to Instagram|followers|位粉絲|:::|加入iOS行事曆|最新活動消息、節目表|^發佈日期|^閱讀人數|^開放時間|^準備好被|^」|^為提升旅客上山/i.test(text.trim());
 }
 function missing(e){
   const m=[];
   if(!e.start_date||!e.end_date||e.end_date<e.start_date)m.push('活動日期');
   if(!destination(e))m.push('可導航場址');
-  if(!usable(e.detail_description||e.summary))m.push('活動簡介');
+  if(![e.detail_description,e.summary].some(usable))m.push('活動簡介');
   if(!/^https?:\/\/[^\s/]+/i.test(e.source_url||''))m.push('來源網址');
-  if(!['yes','no'].includes(e.kid_friendly_assessment))m.push('親子友善判斷');
   if(!['indoor','outdoor','mixed'].includes(e.indoor_assessment))m.push('室內／戶外判斷');
   return m;
 }
@@ -43,5 +52,5 @@ function progress(e,today){
   const consecutive=Date.parse(today)-Date.parse(old.last)===86400000;
   setRecord(e,{...old,last:today,days:consecutive?(old.days||0)+1:1});
 }
-globalThis.Review={signature:isSignatureActivity,record,setRecord,destination,missing,score,progress,usable};
+globalThis.Review={signature:isSignatureActivity,record,setRecord,destination,missing,score,progress,usable,cleanIntro};
 })();
